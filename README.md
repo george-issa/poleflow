@@ -311,13 +311,10 @@ The suite checks the physics (kernel, sum rules, causality, the positivity
 certificate), the readers, the fit, and the report. The tests of the report
 need a trained checkpoint and are skipped without one.
 
-## Method attribution
+## References
 
-The pole–residue ansatz with the hardwired sum rule and zero-sum tail, the
-covariance-whitened χ² calibration, the G/G″/G⁗ negativity penalties, and the
-two-stage pretrain/fine-tune protocol of the VAE are due to **Benjamin
-Cohen-Stead** (UT-Knoxville). References, including the closest published
-prior work, are in [`docs/DESIGN.md`](docs/DESIGN.md) §10.
+References, including the closest published prior work, are in
+[`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Citation
 
