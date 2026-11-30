@@ -400,8 +400,7 @@ failure:
   restores the best checkpoint.
 - **The complete-monotonicity penalties.**  For $A \ge 0$ the fermionic kernel
   makes $G$, $G''$ and $G''''$ all non-negative; the variance-weighted stencil
-  penalties (Ben Cohen-Stead's formulation, ported from the first attempt)
-  charge violations in data space, where the complex-residue mode is otherwise
+  penalties charge violations in data space, where the complex-residue mode is otherwise
   free to buy $\chi^2$ with unphysical dips.
 
 **Stage 3 — per-input latent refinement** (`poleflow.refine`) moves only $z$ with
@@ -836,19 +835,6 @@ dataset, and the physics judgement of which to report belongs to the user.
   correctness — none of them is ground truth. Disagreement is the more
   informative signal: it localises where the inversion is genuinely
   underdetermined.
-
----
-
-## 10. Attribution
-
-The pole/residue output ansatz with hardwired sum rule and zero-sum tail, the
-tangent-substituted Gauss–Legendre forward map, the covariance-whitened $\chi^2$
-calibrated to 1, the variance-weighted $G/G''/G''''$ negativity penalties, and
-the two-stage pretrain/fine-tune protocol are due to **Benjamin Cohen-Stead**
-(UT-Knoxville), via the first attempt in `../SPE-AC-VAE`. This package keeps
-the ansatz, the calibration idea and the penalties, and replaces the
-quadrature, the encoder, the decoder, the loss and the training protocol for
-the reasons documented above.
 
 ---
 
