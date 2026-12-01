@@ -1908,6 +1908,9 @@ at 25 to 100 bins (0.74–0.88 at the 90% level), so the report is also not
 calibrated at the larger error bars of few bins on line spectra.  Neither is
 fixed.  The 400-bin results of (xxvi) and (xxix) stand, and the dimer's 7 of
 7 at β = 8 should be read with its 1.34.
+Since (xlv) the misfit of the exact G and the box of the range are measured
+on bins held out of the covariance estimate; the table there replaces the
+numbers above.
 
 (xxxvi) **The basic spectra through the report: Lorentzians, Gaussians and
 pole sets; and the comparison with MaxEnt on a measure that does not count
@@ -2019,6 +2022,537 @@ the statistics of the bins are.
 Not a remedy: the report cannot make an error bar right that the bins do not
 support.  It says so.
 
+(xxxix) **Windows with edges as soft as the resolution of the data: the
+report leads with them, and their intervals hold on bands of lines**
+(*measured*, 2026-11-28; `src/poleflow/resolution.py`,
+`posterior.continue_posterior(resolved=True)`,
+`scripts/step3/resolved_judge.py`, `scripts/step3/run_resolved.sh`,
+`out/step3/resolved_F3L_60k_s1/`).  The remedy for (xxxiii).  The weight in a
+window with sharp edges is not fixed by G(τ): weight just inside an edge and
+weight just outside it give the same data.  The intervals of such windows
+rest on the prior, and were too narrow on bands of many lines.
+*The windows.*  From the kernel, the time grid, the error bars and their
+correlation: how many components of the spectrum are measured with
+signal-to-noise above one, per unit frequency (the singular system of the
+whitened kernel).  The inverse is the width of one resolvable cell: 0.75 to
+1.0 π/β at ω = 0 and 0.35 to 0.9 |ω| away from it, growing with the error
+bars.  An edge is a Gaussian step one cell wide.  The default edges put 2.5
+cells in every window, so better data give more and narrower windows (3 to
+15 per dataset in the judges, median 7).  These are the only two constants.
+`--edges` sets other edges.
+*The report* leads with this table: the posterior interval and the range the
+data alone allow, per window.  The table of the sharp windows follows, with a
+sentence that it rests on the prior.
+*No band table for the new windows.*  On draws of the prior (2304 truths,
+16920 windows) the plain quantiles of the samples hold the exact weight
+0.578 / 0.940 of the time at the 50% / 90% level; by error bar at the 90%
+level 0.96 below 1e-4, 0.93, 0.92 and 0.90 above 1e-2; by β 0.93 to 0.95.  A
+table would narrow them to 0.50 / 0.90 on the prior and put the bands of
+lines, which are not in the prior, below nominal.  The intervals stay the
+plain quantiles; they are conservative at small error bars.
+*Judged* on 1096 spectra with exact weights, 8356 windows, β = 1 to 20, error
+bars 1e-5 to 1e-2, Δτ = 0.02 to 0.5; 64 samples each.  Sharp windows are the
+seven default ones, as the report states them (band table, (xxxii)).
+
+| spectra | number | windows | 50% / 90% intervals hold | same, sharp windows | width of the 90% interval | width of the range from the data alone | window error: this model / MaxEnt |
+|---|---|---|---|---|---|---|---|
+| exact lattice spectra | 240 | 1930 | 0.64 / 0.97 | 0.58 / 0.97 | 0.0040 | 0.028 | 0.0007 / 0.0033 |
+| exactly diagonalised lines | 288 | 2308 | 0.64 / 0.96 | 0.60 / 0.88 | 0.0039 | 0.017 | 0.0009 / 0.0031 |
+| bands of 4 to 512 lines | 288 | 2016 | 0.59 / 0.96 | 0.48 / 0.82 | 0.0024 | 0.012 | 0.0006 / 0.0012 |
+| Lorentzians, Gaussians, pole sets | 280 | 2102 | 0.58 / 0.94 | 0.65 / 0.97 | 0.0028 | 0.023 | 0.0006 / 0.0023 |
+
+By number of lines in the band, 90% level (sharp windows in brackets): 4:
+0.91 (0.85), 8: 0.94 (0.76), 16: 0.96 (0.81), 32: 0.94 (0.84), 64: 0.98
+(0.83), 128: 0.97 (0.81), 256: 0.95 (0.84), 512: 0.99 (0.92).  The defect of
+(xxxiii) is gone in the new windows and stays in the sharp ones.
+By setting the 90% intervals hold 0.89 to 1.00.  The lowest: lattice spectra
+at β = 16, error bars 1e-3 (0.47 / 0.89); Lorentzians, Gaussians and pole
+sets at β = 2 (0.45 / 0.91); bands of lines at β = 8, 1e-4 (0.62 / 0.93).
+*The range from the data alone* held the exact weight in every window where
+it was computed: 8332 of 8332 (largest distance outside 4e-7).  In 24 windows
+the linear program hit its time limit and the report says that the range was
+not computed.  The range is 4 to 8 times wider than the 90% interval.
+*The three DQMC runs with exact answers* ((xxvi), (xxix)), new windows, 90%
+level: dimer at β = 8 8 of 9 (50% level: 7 of 9), ring of four sites 7 of 9
+(3 of 9), dimer at β = 2 5 of 5 (1 of 5).  With the spectrum stated to be
+discrete the same, except the dimer at β = 2 (5 of 5 at both levels).  The
+range from the data alone: 23 of 23.  Largest error of a window mean 0.0054,
+0.0063 and 0.0036.  Both runs at β = 8 have bins far from Gaussian and the
+report warns ((xxxviii)).
+*With the spectrum stated to be discrete* (`run_resolved_discrete.sh`,
+`out/step3/resolved_F3L_60k_s1/judge_discrete/`; β = 8, error bars 1e-3, 56
+spectra): lattice spectra 0.62 / 0.99 (148 windows), exactly diagonalised
+lines 0.87 / 0.99 (180), bands of 64 lines 0.65 / 1.00 (84).  Sharp windows
+0.86 / 1.00, 0.79 / 0.96 and 0.85 / 0.98.  The range from the data alone:
+412 of 412.  Error of the window means 0.0007, 0.0006 and 0.0005 against
+MaxEnt's 0.0024, 0.0026 and 0.0021.  The statement is wrong for the lattice
+spectra, and the new windows hold there all the same.
+
+(xl) **The exact weights of the lattice spectra were off: the judges had cut
+the frequency axis at ±30** (*measured*, 2026-11-28;
+`scripts/eval/exact_models_judge.py::tail_weights`,
+`scripts/step3/floor_option_judge.py::true_windows`,
+`scripts/step3/truth_recount.py`, `out/step3/truth_recount_F3L_60k_s1/`).  An
+error of the judges, not of the model.  The exact window weights of a
+continuous truth were taken from its cumulative weight on the judges' grid,
+|ω| ≤ 30, and normalised by the weight inside the grid.  The lattice spectra
+are broadened by a Lorentzian whose width grows as 1/β, so part of their
+weight is beyond the grid: 0.2% at β = 8, up to 5% at β = 1.  The "exact"
+weights were shifted by up to 0.0026 at β = 8, 0.0089 at β = 2, 0.0144 at
+β = 1 and 0.0011 to 0.0014 at β = 16 to 20.  That is as large as the stated
+intervals at small error bars.  Line spectra and the draws of the prior were
+not affected (their weights come from the lines and from the quadrature that
+made the data).
+*Recount*, stored rows of the twelve settings, intervals cut as in (xxxii),
+1680 windows: the stated 50% / 90% intervals hold the corrected exact weight
+0.586 / 0.970 of the time (with the shifted weights: 0.490 / 0.904).  By
+setting at the 90% level: β = 8 with error bars of 1e-5 0.79 → 0.98; β = 20,
+1e-5, Δτ = 0.05 0.82 → 1.00; β = 8, 1e-4 0.86 → 0.98; β = 2 0.87 → 0.98;
+β = 1 0.86 → 0.99; β = 8, 1e-3 0.94 → 0.95; β = 16 0.89 → 0.89.
+So the lattice intervals were never short at small error bars ((xxvi),
+(xxviii) and the README said 0.79 to 0.86): they are conservative.  The band
+table was fitted on draws of the prior and stands.  W₁ of the lattice spectra
+is taken on the cumulative weight inside the grid for the model and the truth
+alike and is not changed.
+
+(xli) **The range the data alone allow: the box grows with the number of time
+points, and two false warnings are gone** (*measured*, 2026-11-28;
+`posterior.box_half_width`, `BOX_CONFIDENCE`, `RANGE_TOLERANCE`).  The range
+is over all non-negative spectra whose every whitened residual is inside a
+box.  The box was ±3.5 error bars at any number of time points.  With
+Gaussian noise the true spectrum is inside it with probability 0.97 at 65
+time points, 0.91 at 201 and 0.83 at 401: on one dataset in ten at 201
+points the truth is not among the spectra the range is taken over.  Seen on
+ACT100 ((xlii)): on test 25 at error bars of 1e-3 one residual of the exact
+G was at 3.86, no non-negative spectrum was inside the box, and the report
+said that the error bars were too small for the data.  They were exact.
+*Now* the half-width is the one that holds the truth with probability 0.99:
+3.5 up to 21 residuals, 3.8 at 65, 4.1 at 201, 4.2 at 401.  The range is
+wider by that ratio at most (8% at 65 points, 20% at 401).  Test 25 again:
+a range for all nine windows, the exact weight inside all nine.  The judges
+of (xxxix) up to and including the bands of lines ran with 3.5; the edges of
+the range and the basic spectra with the new rule.
+*Two false "outside what the data allow" warnings.*  (a) A window the
+samples give a slightly negative weight (the tails of poles with asymmetric
+residues; −1e-5 to −1e-3) was said to contradict a range that starts at 0.
+24 of the 31 such warnings on 654 judged spectra were this.  A weight below
+zero now reads as zero.  (b) The range is computed for a measure on a
+frequency grid and is good to a few 1e-5 (the one exact weight ever found
+outside it, in more than 9000 windows, was outside by 3.6e-5).  A posterior
+interval is now said to contradict the data only when it is outside by more
+than 1e-4; closer than that it is cut into the range.  One of the 31
+warnings was a real one (a sharp window of a band of 4 lines, posterior
+0.641–0.695 against a range of 0.618–0.639) and stays.
+
+(xlii) **ACT100 (ACTest): window weights closer than MaxEnt's on 78 of 80
+tests; W₁ lower on 20 of 20 Gaussian tests at error bars of 1e-3 and on 9 of
+20 at 1e-4** (*measured*, 2026-11-28, run again 2026-11-30 with the code as
+released; `scripts/actest/export.jl`,
+`scripts/actest/benchmark.py`, `out/actest/`).  ACT100 is the fixed test set
+of ACTest (L. Huang, v1.3.2, commit 2bae6a5): 100 spectra, of which 40 are
+fermionic, positive and normalised: 20 with one to three Gaussian peaks (FG)
+and 20 with one to six narrow peaks (FD: Gaussians of standard deviation
+0.02, which ACTest calls delta-like).  ACTest makes Matsubara data for them;
+`export.jl` makes G(τ) with ACTest's own spectra and kernel instead: β = 20,
+201 time points, white noise of standard deviation 1e-3 and 1e-4 (absolute;
+G is at most 1).  The error bar handed to both methods is that standard
+deviation (the error-bar column ACTest writes is not the noise it adds).  The
+ten spectra that are not positive or not normalised are left out: neither
+method assumes anything else.  ACTest's own settings (501 points, noise 1e-6)
+are outside the trained range and were not run.
+
+| tests | error bar | W₁: this model / MaxEnt | lower on | window weight: this model / MaxEnt | lower on | 50% / 90% intervals hold |
+|---|---|---|---|---|---|---|
+| Gaussian peaks | 1e-3 | 0.102 / 0.262 | 20 of 20 | 0.0015 / 0.0053 | 20 of 20 | 0.52 / 0.92 |
+| narrow peaks | 1e-3 | 0.140 / 0.431 | 20 of 20 | 0.0013 / 0.0063 | 20 of 20 | 0.53 / 0.90 |
+| Gaussian peaks | 1e-4 | 0.047 / 0.052 | 9 of 20 | 0.0004 / 0.0012 | 19 of 20 | 0.55 / 0.94 |
+| narrow peaks | 1e-4 | 0.060 / 0.132 | 18 of 20 | 0.0003 / 0.0016 | 19 of 20 | 0.68 / 0.97 |
+
+Window weights are in the resolution-matched windows of (xxxix); the
+intervals are the plain sample quantiles of those windows.  The misses are
+small: median 0.0002 to 0.0005 of the weight at 1e-3 and 0.0001 at 1e-4, the
+largest 0.004 (narrow peaks at 1e-3).  The range the data alone allow held
+the exact weight in all 800 windows (the box of (xli)).  15 and 20 of the 20
+narrow-peak tests drew a warning, 0 and 1 of the Gaussian tests.
+*What it adds.*  A test set made by someone else, at β = 20 with 201 time
+points.  The result on Gaussians of (xxxvi) is seen again: at error bars of
+1e-4 the shape of a smooth Gaussian is drawn about as well by MaxEnt (W₁
+lower on 9 of 20), while the weight per window is still three times closer.
+
+(xliii) **The Holstein DQMC dataset, 384 cells at half filling: a usable
+report on 201, in agreement with SmoQyDEAC and MaxEnt within what the data
+allow; no answer in the charge-density-wave regime, and the report says so**
+(*measured*, 2026-11-28, run again 2026-11-30 with the code as released;
+`scripts/dqmc/holstein_dataset_judge.py`,
+`out/dqmc/holstein_dataset_F3L_60k_s1/`).  400 bins of the local G(τ) of the
+Holstein model for 6 couplings (λ = 0.125 to 0.375), 4 phonon frequencies
+(Ω = 0.5 to 2) and 16 temperatures (β = 5 to 20, Δτ = 0.1), with a SmoQyDEAC
+spectrum for every cell.  Relative error bars 1e-6 to 8e-4, median 1e-4.
+There is no exact answer: SmoQyDEAC is another continuation of the same bins.
+The judge counts agreement, not error.
+*Usable cells*: the bins pass the check of (xxxviii) and at least half the
+samples fit.  201 of 384.  By coupling: 64, 48, 32, 24, 19 and 14 of 64.  By
+temperature: all 24 up to β = 7, 21 at β = 8, 15 at β = 10, 10 at β = 13, 4
+to 7 from β = 14.  In the other cells the bins are far from Gaussian (178
+cells) and few samples fit (below half on 109 cells).  The report warns in
+each.
+
+| on the 201 usable cells | samples of the report | SmoQyDEAC | MaxEnt |
+|---|---|---|---|
+| χ² / target with the covariance of the bins, median | 0.97 | 2.39 | 0.94 |
+| same with plain error bars | 0.68 | 0.65 | 0.09 |
+| window weight inside the range from the data alone | – | 0.996 | 1.000 |
+| window weight inside the report's 50% / 90% interval | – | 0.25 / 0.61 | 0.71 / 0.96 |
+
+1975 windows (those of (xxxix)).  The largest distance of a SmoQyDEAC weight
+outside the range is 0.012.  The range is 0.0135 wide and the report's 90%
+interval 0.0016, so SmoQyDEAC disagrees with the report inside what the data
+allow, and the data cannot say which is right.  It grows with β where every
+cell is usable: SmoQyDEAC inside the 90% interval 0.90 at β = 5, 0.65 at 6,
+0.47 at 7 (MaxEnt 0.99, 0.99, 0.96).  SmoQyDEAC fits the bins as well as the
+samples with plain error bars and worse once their covariance is counted.
+*All 384 cells*: SmoQyDEAC inside the range 0.91, inside the 90% interval
+0.53; MaxEnt 1.00 and 0.92; MaxEnt gave no spectrum on 39 cells.  Distance
+between the spectra (W₁, median): report to SmoQyDEAC 0.148, report to MaxEnt
+0.066, MaxEnt to SmoQyDEAC 0.108.  Narrow features flagged on 156 cells.
+Median time 119 s per cell (six at a time).
+*Found in the first run and changed since.*  (a) "The range was not
+computed" appeared on 163 cells.  The cause was the solver, not the load of
+the machine ((xlv)); it now appears on 19 cells, none of them usable (β ≥ 14,
+λ ≥ 0.25, at most a fifth of the samples fit).  (b) The printed mean of a tail window could be
+slightly negative (to −0.0002): the intervals were cut at zero, the mean was
+not.  Now it is.  (c) The median curve was jagged next to the two others
+where the window weights agree.  The figure of the report now draws the
+mean of the samples, each smoothed over a quarter of a resolvable cell
+(`PosteriorReport.resolved_band`).  A whole cell was tried and not used: the
+cells are narrower towards ω = 0, so a narrow peak is drawn with its maximum
+below its position (1.6 for the peak the fit puts at 2.0 on the dimer of
+(xxvi)).
+
+(xliv) **Negative spectral weight in the fitted samples: up to 13% on sharp
+lines; a restraint in the fit removes it and shortens the intervals on line
+spectra below their stated level; it stays off** (*measured*, 2026-11-28 to
+2026-11-30; `models/flow.py::negative_weight`,
+`NEGATIVE_WEIGHT_TOLERANCE`, `physics/positivity.py::certify`,
+`scripts/step3/positivity_arm.py`, `scripts/step3/run_positivity_arm.sh`,
+`out/step3/positivity_arm/`, `out/dqmc/arm_tol1e-3/`, `out/dqmc/arm_tol3e-3/`,
+`out/dqmc/arm_toloff/`, `out/actest/arm_tol3e-3_all_n1e-3/`,
+`out/step3/arm_tol3e-3/`).  A pole has a symmetric part of weight a and an
+asymmetric part b.  The decode map gives γ above the floor, a > 0, Σa = N and
+Σb = 0 exactly.  It does not give A(ω) ≥ 0: the bound |d| ≤ 0.8 is on d, not
+on |b|/a, and a narrow pole with b ≠ 0 carries two lobes of weight
+(|b|/π) ln(R/γ) of opposite sign.
+*Where the negative weight comes from* (share of the norm, −∫min(A, 0)dω):
+training labels at most 0.49% (1500 labels; they use |d| ≤ 0.25); proposals
+of the network median 0; samples after the fit, β = 8, error bars 1e-3, at
+the 90% level of the samples: exact bands 1.3%, Lorentzians and pole sets
+0.45%, Gaussians 3.6%, bands of 64 lines 1.4%, sharp lines 12.9% (largest
+58%).  So the fit stage adds it.  The mean and median curves the report draws
+have at most 1.3% on 11 spectra.  The window intervals were judged on these
+same samples and stand.
+*A bug in the certificate.*  `certify` read a negative 1/ω² tail as positive
+when Σb = 0 held only to single precision (a spurious zero crossing at
+|ω| ~ 1e7).  Fixed; test added.  The posterior report never called it.
+*The restraint.*  One more residual in the least-squares fit of every sample:
+(negative weight / norm) / τ.  It is zero with zero gradient for a positive
+sample.  The network, its coordinates and its training are not touched, so
+nothing is retrained.  Off by default (`NEGATIVE_WEIGHT_TOLERANCE = None`).
+*Arm test*, β = 8, same spectra, seeds and noise in every arm:
+
+| spectra | error bar | arm | negative weight, 90% of samples | samples that fit | 50% / 90% intervals hold | window error |
+|---|---|---|---|---|---|---|
+| exact bands (20) | 1e-3 | as it is | 1.3% | 1.00 | 0.62 / 0.99 | 0.0007 |
+| | | τ = 0.1% | 0.03% | 1.00 | 0.63 / 0.99 | 0.0006 |
+| sharp lines (24) | 1e-3 | as it is | 12.9% | 1.00 | 0.61 / 0.96 | 0.0008 |
+| | | τ = 0.1% | 0.24% | 0.97 | 0.57 / 0.91 | 0.0007 |
+| | | τ = 0.3% | 0.59% | 0.99 | 0.61 / 0.93 | 0.0007 |
+| Gaussians (30) | 1e-3 | as it is | 3.6% | 1.00 | 0.51 / 0.91 | 0.0009 |
+| | | τ = 0.1% | 0.11% | 0.99 | 0.50 / 0.91 | 0.0008 |
+| Lorentzians and pole sets (40) | 1e-3 | as it is | 0.45% | 0.98 | 0.59 / 0.96 | 0.0007 |
+| | | τ = 0.1% | 0.01% | 0.98 | 0.59 / 0.96 | 0.0007 |
+| bands of 64 lines (12) | 1e-3 | as it is | 1.4% | 1.00 | 0.65 / 1.00 | 0.0006 |
+| | | τ = 0.1% | 0.12% | 0.99 | 0.74 / 1.00 | 0.0004 |
+| exact bands (20) | 1e-4 | as it is | 0.41% | 1.00 | 0.61 / 0.93 | 0.0002 |
+| | | τ = 0.1% | 0.02% | 1.00 | 0.61 / 0.96 | 0.0002 |
+| sharp lines (24) | 1e-4 | as it is | 12.2% | 0.97 | 0.58 / 0.94 | 0.0003 |
+| | | τ = 0.1% | 0.31% | 0.89 | 0.59 / 0.87 | 0.0002 |
+| | | τ = 0.3% | 0.72% | 0.91 | 0.52 / 0.87 | 0.0003 |
+
+Windows are those of (xxxix).  The restraint removes the negative weight on
+every family and the window error is equal or lower.  On continuous spectra
+it costs nothing.  On sharp lines the 90% intervals hold less often (0.96 →
+0.91 at 1e-3, 0.94 → 0.87 at 1e-4) and fewer samples fit at 1e-4 (0.97 →
+0.89; below 0.9 on 10 of 24 spectra, lowest 0.61).  The misses are small:
+median 0.0001 to 0.0003 of the norm.  τ = 0.3% does not give the coverage
+back.  Pooled over the 1300 windows the 90% intervals hold 0.94 with the
+restraint and 0.95 without.  The range from the data alone held in every
+window in every arm.  Time +15 to 25%.
+*Tried as the default, then switched off* (2026-11-29 and 30).  The
+restraint was made the default at τ = 0.1%, then at 0.3%, and the judges were
+run again.  On line spectra the 90% intervals of the windows of (xxxix) hold
+less often.  Same data, seeds and code in the three columns:
+
+| test, 90% intervals hold | no restraint | τ = 0.1% | τ = 0.3% |
+|---|---|---|---|
+| Gaussian bins around the exact G of the dimer, β = 8, 100 bins ((xlv)) | 0.94 | 0.78 | 0.84 |
+| same, 200 bins | 0.98 | 0.78 | 0.93 |
+| DQMC run of the ring, β = 8, 100 to 400 bins (113 windows) | 0.86 | 0.73 | 0.75 |
+| sharp lines, β = 8, error bar 1e-3 (the arm above) | 0.96 | 0.91 | 0.93 |
+| ACT100 narrow peaks, β = 20, error bar 1e-3 ((xlii)) | 0.90 | – | 0.82 |
+
+The run without the restraint gives the same numbers as the copy set aside
+before it was switched on, window for window.  With the restraint the 90%
+interval is 8% shorter (ring at 200 bins: 0.0193 → 0.0178): the samples that
+fit lines with lobes of both signs are the ones that spread the weight
+between neighbouring windows.  On smooth spectra there is no difference (ACT100
+Gaussian peaks 0.92 and 0.94 without, 0.91 and 0.94 at 0.3%), and none on
+synthetic lines in sharp windows (twelve settings of (xxxi), stated to be
+discrete: 0.92 to 0.98 without, 0.90 to 0.98 at 0.3%).  The drawn spectra
+were closer to the exact ones with the restraint (ACT100 at 1e-3, W₁:
+Gaussian peaks 0.078 against 0.102, narrow peaks 0.115 against 0.140; at 1e-4
+0.046 against 0.047 and 0.043 against 0.060).  That is given up.
+*Decision.*  Off (`NEGATIVE_WEIGHT_TOLERANCE = None`); the option stays in
+the code.  Intervals that hold at their stated level come before single
+samples that are positive everywhere.  What is left to state: a single sample
+of a spectrum of sharp lines carries up to 13% of negative weight (90% level
+of the samples); the mean curve of the report at most 1.3%; window weights
+below zero read as zero.
+
+(xlv) **With bins, the misfit the exact G(τ) scores was taken too low when
+the bins are few: the report said "no sample fits" on sound data, and the
+range from the data alone could miss the exact weight.  Now both are
+measured on bins held out of the covariance estimate** (*measured*,
+2026-11-29; `data/noise.py::cross_validated_calibration`,
+`MeasuredGreens.calibration`, `posterior.continue_measured`,
+`scripts/dqmc/gaussian_bins_check.py`,
+`out/dqmc/gaussian_bins_F3L_60k_s1/`, `out/dqmc/before_calibration/`,
+`out/dqmc/trotter/`).
+*The control.*  Gaussian bins drawn around the exact G(τ) of the Hubbard
+dimer, with the covariance of the DQMC run's own bins.  Such bins have no
+fault, so the report must accept samples and hold the exact weights.
+*The fault.*  The χ² of a sample is compared to the value the exact G would
+score.  That value was computed from the same bins that gave the covariance
+(tr(R⁻¹ R_sample)/L).  With few bins per time slice the estimate fits its own
+bins too well and the value comes out low.  Dimer at β = 8, 159 slices, the
+exact G against the old target (12 sets per bin count):
+
+| bins | 100 | 200 | 400 | 800 | 1600 | 6400 |
+|---|---|---|---|---|---|---|
+| χ² of the exact G / old target | 1.82 | 1.39 | 1.27 | 1.13 | 1.09 | 0.99 |
+| sets where the exact G is rejected, of 12 | 8 | 7 | 4 | 1 | 0 | 0 |
+
+The samples follow the exact G, so they were rejected with it: "NO sample
+fits the data" on 6 of 12 control sets at 100 and 200 bins.  The box of the
+range from the data alone ((xli)) had the same fault: the exact G was outside
+it in 16 of 40 sets at 50 bins and 10 of 40 at 100 (159 slices); 9, 8 and 4 of
+40 at 50, 100 and 200 bins with 39 slices (β = 2).
+*The fix.*  A tenth of the bins is set aside.  The covariance and its
+whitener come from the rest.  The difference of the two means, divided by
+the error bar times √(1/m + 1/(N−m)), is whitened; it stands for "exact G
+minus measured mean", being independent of the whitener in the same way.
+Over 96 random splits: the *target* is the mean of its χ², the *spread* the
+standard deviation over the mean (not below √(2/L)), the *box* the 0.99
+quantile of the largest whitened residual (not below the value of (xli)).
+A sample is accepted up to target × (1 + 3 × spread).  A simulation from the
+shrunk covariance estimate was tried first and corrected too little below
+one bin per slice (factor 1.1 where 1.5 was needed).
+*After.*  On 240 Gaussian sets the exact G scores 0.93 to 1.06 times the
+target at every bin count from 100 to 6400; rejected in none at 159 slices
+and in about 1 of 24 at 39.  On the real runs and their subsets it is
+rejected in 2 of 96 and never outside the box.  The correction is small with
+many bins per slice (dimer at β = 2, 39 slices, 400 bins: target × 1.14).
+With heavy-tailed bins the box is wide on purpose: 15 error bars on the dimer
+at β = 8 with 400 bins, against 4.1 for Gaussian bins.
+*The report on the control* (six sets per bin count, windows of (xxxix),
+`out/dqmc/gaussian_bins_F3L_60k_s1/final/`):
+
+| Gaussian bins around the exact G | 50% / 90% intervals hold | range from the data alone |
+|---|---|---|
+| dimer, β = 8, 100 bins | 0.66 / 0.94 | 50 of 50 |
+| dimer, β = 8, 200 bins | 0.72 / 0.98 | 54 of 54 |
+| dimer, β = 2, 100 bins | 0.63 / 0.93 | 30 of 30 |
+| dimer, β = 2, 200 bins | 0.47 / 0.97 | 30 of 30 |
+
+Samples are accepted on every set.  So on sound bins the report holds, at the
+defaults, on a spectrum of lines.
+*The DQMC runs from subsets of their bins* (the judge of (xxxv) again; 90%
+intervals of the windows of (xxxix), six subsets per count below 400;
+`out/dqmc/bin_count_F3L_60k_s1/`):
+
+| run | | 25 bins | 50 | 100 | 200 | 400 |
+|---|---|---|---|---|---|---|
+| dimer, β = 8 | defaults | 0.88 | 0.96 | 0.98 | 0.85 | 8 of 9 |
+| | stated discrete | 0.62 | 0.80 | 0.89 | 0.89 | 8 of 9 |
+| dimer, β = 2 | defaults | 0.93 | 0.87 | 0.67 | 0.67 | 4 of 5 |
+| | stated discrete | 0.93 | 0.97 | 0.93 | 1.00 | 5 of 5 |
+| ring, β = 8 | defaults | 0.64 | 0.59 | 0.84 | 0.87 | 8 of 9 |
+
+All samples are accepted at every count, and the range from the data alone
+is computed and holds the exact weight in every window (in (xxxv) it could
+not be computed for a third to a half of the windows at 25 and 50 bins).
+These numbers replace those of (xxxv).  What is still short: the ring at 25
+and 50 bins, where a few bins carry the variance at 86% of the time slices
+and the report says so; the dimer at β = 2 at the defaults, where lines are
+read as peaks, the report asks whether the system is a finite cluster, and
+with the statement the intervals hold; the dimer at β = 8 with the statement
+at 25 and 50 bins.  With all 400 bins and another seed (the judge of (xxvi),
+`out/dqmc/F3L_60k_s1/`): dimer at β = 8 8 of 9, ring 7 of 9, dimer at β = 2
+5 of 5.
+*Trotter error is not the cause at β = 2.*  The run of the dimer at β = 2 is
+2.4 standard deviations from the exact G as a whole.  Runs at Δτ = 0.025 and
+0.0125 are as far from it (largest difference 3.5e-3 to 5e-3 at every Δτ,
+error bars 4e-3), and a second run at Δτ = 0.05 with another seed scores
+0.83 of the target.  So the first run is an unlucky one, not a biased one.
+*The linear programs.*  On the Holstein dataset ((xliii)) the range was "not
+computed" for 219 of 2688 sharp windows.  Machine load was not the cause: the
+simplex method stalls on some of these programs (many have the bound at zero)
+and the interior-point method solves the same ones in seconds, to the same
+value within 4e-6.  The interior-point method is now tried when the simplex
+does not finish in ten seconds.  201 of the 219 are then computed.  The 18
+left are on 11 cells of the charge-density-wave regime with relative error
+bars of 2e-6 to 3e-5, where the whitened problem spans twelve orders of
+magnitude and the solver reports an error; no sample fits on those cells.
+In the run of (xliii), with the machine loaded, 50 windows on 19 cells of
+that regime are not computed.
+
+(xlvi) **The judges run again with the code as released: the tables stand**
+(*measured*, 2026-11-30; `out/step3/line_fit_F3L_60k_s1/`,
+`out/step3/basic_spectra_F3L_60k_s1/`, `out/step3/line_density_F3L_60k_s1/`,
+which now hold these runs).  Since (xxxi), (xxxiii) and
+(xxxvi) the report was changed several times: intervals cut to the possible
+range ((xxxii)), a larger box for the range from the data alone ((xli)), a
+mean weight that is never negative, the solver of that range ((xlv)), and the
+restraint of (xliv) switched on and off again.  The judges on spectra with
+exact answers were run once more on the code as it is, so that every number
+of the README is one this code gives.  The runs on measured bins, ACT100 and
+the Holstein dataset are in (xlii), (xliii) and (xlv).
+*Exact line spectra, twelve settings* (sharp windows, 288 spectra).  The
+error over MaxEnt's is the one of (xxxi) at every setting, to the digits
+printed (1e-5 at β = 8: 0.64 [0.45, 0.92]; 1e-4: 0.91 [0.79, 1.05]; β = 2:
+1.11 [1.00, 1.23]).  Intervals, pooled:
+
+| line spectra | default 50% / 90% | stated to be discrete |
+|---|---|---|
+| flagged by the report (245) | 0.62 / 0.91 | 0.80 / 0.96 |
+| not flagged (43) | 0.35 / 0.62 | 0.69 / 0.95 |
+| all (288) | 0.58 / 0.86 | 0.78 / 0.96 |
+
+By setting the default 90% intervals hold 0.83 to 0.92 of the time, and 0.67
+at β = 2 with error bars of 1e-3; with the statement 0.92 to 0.98.  The
+lattice spectra of the same run: 0.59 / 0.97 (240).  Against (xxxi) every
+90% level is within 0.01.  The 50% level of the flagged spectra at the
+defaults is higher (0.62 against 0.55); the cause was not separated.
+*Basic spectra* (four settings, 280 spectra).  Every number of (xxxvi) comes
+out again: the errors, the ratios to MaxEnt, and the intervals (pooled 0.64 /
+0.97; by family 0.60–0.72 / 0.95–0.99).
+*Bands of N lines* (three settings, 288 spectra).  From 16 to 256 lines at
+β = 8 the sharp-window intervals hold 0.36 / 0.76 of the time (840 windows;
+(xxxiii) had 0.35 / 0.75), and 0.81 / 0.98 with the statement at 4.1 times
+the width.  At N = 512: 0.44 / 0.86 and 0.57 / 0.90.  At β = 2 every
+spectrum is flagged and the intervals hold 0.73 / 0.95.  The defect of
+(xxxiii) is unchanged, as expected: nothing was done about it in the sharp
+windows.
+*The windows the data resolve* ((xxxix); `out/step3/resolved_F3L_60k_s1/`,
+the files it replaced in `resolved_F3L_60k_s1_before_1130/`).  The stored
+runs of the five settings, the bands of lines and the 2304 draws of the prior
+had the box of the range from the data alone as it was before (xli).  They
+were run again, 816 of the 1096 spectra and all the draws.  The intervals of
+the first table are the same in every row (0.64 / 0.97, 0.64 / 0.96, 0.59 /
+0.96, 0.58 / 0.94 per family; 0.89 to 1.00 by setting), and on the draws of
+the prior to four digits (0.578 / 0.940).  The range from the data alone is
+up to a tenth wider than stored and held the exact weight in 8333 of 8333
+windows; it is 5 to 8 times wider than the 90% interval.
+*Tests*, with the changes of (xlvii) in: 378 pass, 1 is skipped (it needs a checkpoint that is not in the
+repository).
+
+(xlvii) **A second read of the code before release: bins written with few
+digits broke the held-out misfit; fixed, with smaller findings** (*measured*,
+2026-11-30; `data/real.py`, `data/noise.py`, `posterior.py`, `resolution.py`,
+`cli.py`, `tests/test_real_data.py`, `tests/test_inputs.py`).  The changes
+since the last commit were read by a reviewer who had not written them, with
+small checks run beside the reading.
+*Rounded bins.*  Bins of a gapped spectrum (lines at ±1.4, β = 20, 81 time
+slices, 100 bins, 0.2% noise per bin) written with six decimals: where G is
+near 1e-6 almost all bins hold the same value.  Two things then went wrong.
+The error bar of such a slice comes from the few bins that differ, and the
+mean is off by up to half the last digit: the exact G scored a per-point χ²
+of 60.  And when the held-out tenth of (xlv) took all the bins that differ,
+the rest had no scatter: the held-out target came out at 6e23 and the box at
+2e13, every sample was accepted as drawn (χ² of 9e8 per point) and no warning
+was printed.  Now a time slice is left out of the fit when more than half of
+its bins hold one and the same value, and the report says how many were left
+out.  For Gaussian bins rounded to a step q that is q above 1.35 standard
+deviations; the mean is biased by rounding by less than 0.005 standard
+deviations up to q = 2.  Median over 12 datasets:
+
+| written with | slices fitted, before → now | exact G scores, before → now | held-out target now |
+|---|---|---|---|
+| 8 decimals | 80 → 70 | 1.99 → 1.14 | 1.13 |
+| 7 decimals | 70 → 55 | 50 → 1.24 | 1.36 |
+| 6 decimals | 55 → 42 | 60 → 1.52 | 1.55 |
+
+Through the report, six decimals: 39 of 80 slices left out, target 1.54, the
+samples fit at 0.9 of it, the warning is printed.  On the inputs judged so
+far (the three cluster runs, twelve subsets of their bins, the 384 Holstein
+cells) no slice is rounded, and the slices fitted, the target, its spread and
+the box are the same to the last digit.  Nothing measured before moves.
+*Fewer than 8 bins.*  The held-out measurement of (xlv) started at 8 bins.
+Below that the report used the values of a known covariance, which the exact
+G does not meet (the reviewer's count on Gaussian bins: rejected in 40 of 40
+datasets with 4 bins, 35 with 6, 29 with 7), and the printed line still said
+"measured on bins held out".  Holding out one bin works from 4 bins.
+Gaussian bins with 41 time slices, 300 to 400 datasets per count:
+
+| bins | 4 | 5 | 6 | 7 | 8 | 10 | 12 | 14 | 16 | 20 | 30 | 50 | 100 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| exact G over the target, median | 0.16 | 0.38 | 0.58 | 0.69 | 0.80 | 0.85 | 0.88 | 0.90 | 0.90 | 0.92 | 0.95 | 0.98 | 0.99 |
+| exact G rejected, % of datasets | 0 | 1.7 | 2.0 | 0.3 | 1.2 | 0.5 | 0.2 | 0.7 | 0 | 0 | 0.5 | 0.8 | 0.8 |
+| exact G outside the box, % | 0.3 | 2.0 | 2.3 | 2.3 | 2.5 | 2.5 | 2.8 | 3.0 | 0.5 | 1.0 | 1.8 | 1.2 | 2.8 |
+
+So the target is taken from 4 bins up (loose at 4 to 7), and
+`continue_measured` and the command refuse fewer than 4.
+*The box at few bins.*  The last row is not the 1% the box is sized for.
+Up to 14 bins one bin is held out, there are only as many different splits
+as bins, and the 0.99 quantile of the splits was no such thing: 2.3 to 6.7%
+of the datasets had the exact G outside.  The box is now not below that of a
+Student distribution with N − 2 degrees of freedom (the row above).  From 16
+bins nothing was changed.  Taking the largest of the 96 splits instead of
+their 0.99 quantile would give 0.2 to 1.5% there, and would move every range
+judged on bins; with estimated covariances the box holds the exact G in 97
+to 99.5% of the datasets, and this is what the documentation now says.  In
+the judges the range held the exact weight in every window.
+*Smaller findings, fixed.*  With 13 to 18 accepted samples the 90% interval
+of the first table is the range of the samples; the warning about that
+looked only at the level of the sharp windows and was not printed.  `--edges`
+were checked after the fit, and an edge that is not a number passed: checked
+first now.  The printed width of an edge used one step for all edges, wrong
+by up to a factor 5 when the user's edges span very different scales; the
+default edges were not affected (the example of the README prints the same).
+A β given as a 0-d array, a file with one row and the title of the figure
+when no sample fits.
+*A second read, of the fixes.*  The same reviewer then read the fixes.  Bins
+rounded until no slice is left ended in a traceback, and a report was still
+printed from a single slice: refused now, with the reason, when rounding
+leaves fewer than three slices or fewer than a quarter of them.  A slice
+where every bin holds the same value was dropped without being counted in the
+warning (24 of the 39 above): counted now.  The model was shown the scatter
+of the last digit as the error bar of the lost slices: it is shown that of
+the nearest fitted slices.  With 4 to 7 bins the report now says that the
+misfit a sample may have is set loosely (the first row of the table above).
+The rule itself held: no slice of sound bins is dropped (Gaussian bins from 4
+to 100, both DQMC fixtures whole and in blocks of 4 to 50 bins).  And at its
+edge it gives the right answer: the 400 bins of the DQMC dimer of (xxvi)
+written with two decimals lose 89 of 160 slices; the exact G scores 1.33
+against a target of 1.51, and all seven exact weights of the first table are
+inside the range from the data alone and inside their 90% intervals.
+*Not changed.*  The weights of the first table are summed on a grid in the
+cell coordinate; for a pole at the minimum width next to the outermost edge
+they are off by up to 4e-4, below the three decimals printed.
+*Read and found sound*: the soft windows (coordinate and its inverse to
+3e-12, weights sum to 1), the linear programs of the range (lines at
+|ω| = 27 to 66 at β = 1 inside all 21 windows), the cut of the intervals to
+the possible range, saving and plotting with and without a resolution.
+
 **Gates for calling it shippable**, and where seed 1 stands (2026-11-25,
 after (xxiv)):
 (1) known-answer W₁ at or below MaxEnt on every family — *met on the ten
@@ -2076,9 +2610,9 @@ through the report, the same spectra flagged on 114 to 115 of 120, seed 1's
 table transfers to both ((xxvii), (xxxvii));
 (7) three runs ((xxvi), (xxix)): dimer at β = 8, W₁ 0.319 against MaxEnt's
 0.777, 7 of 7 windows (with the statement 0.291, 5 of 7, the misses 0.01 of
-the weight); ring of four sites 0.320 against 0.657, 4 of 7 windows (7 of 7
+the weight); ring of four sites 0.326 against 0.657, 4 of 7 windows (7 of 7
 with the statement); dimer at β = 2 0.413 against 0.350, 7 of 7 (with the
-statement 0.342, 7 of 7).
+statement 0.331, 7 of 7).
 The command a user runs exists since 2026-11-25: `poleflow continue` gives
 the posterior report for a flow checkpoint (`posterior.continue_measured`),
 and reproduces the dimer judge's report to the digit.  No checkpoint is
@@ -2092,6 +2626,43 @@ single Gaussian at error bars of 1e-4 is not met (MaxEnt 2.35 times more
 accurate, (xxxvi)), and the W₁ ratios to MaxEnt are tail-sensitive: on
 window weights the lattice ratio is about 0.5 at β = 8 and 16 and 0.8 at
 β = 2.  The model is not approved for release as it stands.
+Added 2026-11-29, after (xxxix)–(xliv): the report now leads with windows
+whose weights the data fix.  In them gate (3) is met or conservative on
+every family judged, the bands of lines included (0.58–0.64 / 0.94–0.97
+pooled per family, 0.89 to 1.00 by setting, 1096 spectra), and on ACT100
+(0.50–0.65 / 0.87–0.94).  The defect of (xxxiii) stays in the sharp windows,
+which the report prints second with a sentence that they rest on the prior.
+The lattice intervals of the sharp windows were never short at small error
+bars ((xl): 0.586 / 0.970).  Gate (7) in the new windows: 8 of 9, 7 of 9 and
+5 of 5 at the 90% level, the range from the data alone 23 of 23.
+Open: the fitted samples carry negative spectral weight, up to 13% on sharp
+lines, and the restraint that removes it costs coverage there ((xliv)); on
+the Holstein dataset the report is usable on half the cells and SmoQyDEAC is
+inside its 90% intervals 0.60 of the time ((xliii)).  The model is not
+approved for release as it stands.
+Added 2026-11-30, after (xlv)–(xlvii): the restraint on negative weight is
+off, every judge was run again on the code as it is, and the code was read a
+second time.  Gate (3) in the first table of the report: met or conservative
+on every family with exact answers (0.58–0.64 / 0.94–0.97 pooled, 0.89 to
+1.00 by setting) and on ACT100 (0.52–0.68 / 0.90–0.97); on the measured bins
+of the three cluster runs 8 of 9, 7 of 9 and 5 of 5 at 400 bins, the misses
+by 0.003 of the weight or less.  From subsets of the bins ((xlv)): at β = 8
+0.84 to 0.98 from 100 bins, and short on the ring at 25 and 50 bins (0.64,
+0.59), where the report warns on every subset; on the dimer at β = 2, with
+five windows, 0.67 to 0.93 at the defaults and 0.93 to 1.00 with the
+statement that the spectrum is discrete, which the report asks for on every
+subset.
+The range from the data alone held the exact weight in every window judged
+(8333 on spectra with exact answers, 800 on ACT100, all windows of the
+cluster runs at every bin count).  Not met, and stated in the README: the
+sharp windows on line spectra the report cannot flag (0.35 / 0.62; 0.69 /
+0.95 with the statement) and on bands of unresolved lines (0.36 / 0.76; 0.81
+/ 0.98); gate (1) on a single Gaussian at error bars of 1e-4; runs in an
+ordered phase, where the report warns and gives no answer to rely on (201
+of 384 Holstein runs are usable); negative weight in single samples, up to
+13% on sharp lines.  Nothing found is left without a fix, a warning in the
+report or a line under Known limits.  The checkpoint is not published;
+release awaits approval.
 
 **Step-2 build (1): the smooth-family label bank — built, judged,
 pinned** (*measured*, 2026-08-27).  `data/label_bank.py` +

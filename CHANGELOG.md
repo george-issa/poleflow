@@ -11,6 +11,51 @@
 - The report checks the bins: it warns when they are far from Gaussian, when
   there are too few to check, and when no non-negative spectrum fits the data
   within the error bars.
+- The report leads with windows whose edges are as soft as the resolution of
+  the data. Their weights do not depend on which side of an edge a line sits.
+  The table of windows with sharp edges follows, with a sentence that it rests
+  on the prior. `--edges` sets other edges.
+- The range the data alone allow is taken over a box that grows with the
+  number of time points, so that it holds the true spectrum with probability
+  0.99. Two false warnings that a window was outside that range are gone.
+- With bins, the misfit a sample may have and the box of the range from the
+  data alone are measured on bins held out of the covariance estimate. Before,
+  with few bins per time slice, the report could say that no sample fits sound
+  data, and the range could miss the exact weight.
+- A time slice where more than half of the bins hold the same value (bins
+  written with too few digits) is left out of the fit, with a warning. Before,
+  such bins could make the report accept every sample.
+- The misfit is measured on held-out bins from 4 bins up (before: from 8).
+  Fewer than 4 bins are refused. With bins, the box of the range from the data
+  alone holds the exact G(τ) in 97 to 99.5% of Gaussian datasets.
+- The linear programs of that range are solved by an interior-point method
+  when the simplex method does not finish in ten seconds. On a DQMC dataset
+  of 384 runs "the range was not computed" went from 163 runs to 19.
+- The curve of the figure is the mean of the samples, not the median: the
+  mean carries the whole spectral weight. Each sample is first smoothed over a
+  quarter of what the data resolve, which removes the jaggedness of the mean
+  and moves no peak. Bars under the axis show the width the data resolve.
+- `PosteriorReport.resolved_band` gives the samples smoothed over any share of
+  that width.
+- When the data favour narrow features and the spectrum was not stated to be
+  discrete, the report asks whether the system is an atom, a molecule or a
+  finite cluster.
+- The printed header gives the misfit the exact G(τ) would score, measured on
+  the held-out bins.
+- A window weight that the samples put below zero reads as zero.
+- The fit has an optional restraint on negative spectral weight
+  (`poleflow.models.flow.NEGATIVE_WEIGHT_TOLERANCE`). It is off: it shortens
+  the intervals on line spectra below their stated level.
+- A file that does not exist, a β that is not positive and `--edges` that are
+  not ascending numbers are reported in one line, before anything is fitted.
+- With fewer than 19 accepted samples the report says that the 90% intervals
+  are the range of the samples. Before, this was not said for the first table
+  from 13 samples up.
+- The positivity certificate counts a negative far tail of a pole set decoded
+  in single precision.
+- The exact weights used by the judges of lattice spectra included a cut of
+  the frequency axis. Corrected: the intervals of lattice spectra hold more
+  often than was stated.
 
 ## 0.1.0
 
