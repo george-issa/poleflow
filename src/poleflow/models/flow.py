@@ -54,7 +54,19 @@ from .constraints import DEFAULT_GAMMA_MIN, spectral_norm_from_greens
 from .encoder import GreensEncoder
 
 __all__ = ["FlowPosterior", "PoleCoords", "LoweredFloor", "save_flow", "load_flow",
-           "refine_samples", "add_pole", "A_DUST"]
+           "refine_samples", "add_pole", "negative_weight", "A_DUST"]
+
+#: The fit stage's tolerance for negative spectral weight, as a share of the
+#: norm.  ``None`` (the default): the fit does not look at the sign of
+#: A(omega), and a sample of a spectrum of sharp lines carries up to 13% of
+#: negative weight (90% level of the samples).  With a tolerance the fit
+#: carries one more residual, (negative weight) / tolerance, next to the
+#: residuals of the data; it is zero for a non-negative spectrum.  Off because
+#: it shortens the intervals on line spectra below their stated level: on
+#: Gaussian bins around the exact G of the Hubbard dimer the 90% interval held
+#: the exact weight 0.94 of the time without it, 0.78 at 1e-3 and 0.84 at 3e-3
+#: (docs/TRAINING.md (xliv)).
+NEGATIVE_WEIGHT_TOLERANCE: float | None = None
 
 #: Log-weight of a dust token (an empty slot).  exp(-14) ~ 8e-7.
 A_DUST = -14.0
@@ -664,6 +676,33 @@ def add_pole(flow: FlowPosterior | LoweredFloor, z: torch.Tensor, donors: PoleSe
     return z, born, lines
 
 
+def negative_weight(ps: PoleSet, nodes: int = 121, reach: float = 12.0) -> torch.Tensor:
+    r"""Negative spectral weight of each pole set, :math:`-\int \min(A, 0)\,d\omega`, ``(N,)``.
+
+    Differentiable in the poles.  The integral is a trapezoid sum on the
+    union of one grid per pole, ``eps + gamma sinh(t)`` for ``|t| <= reach``:
+    fine where a pole is narrow, and out to ``gamma sinh(reach)`` in the
+    tails.  The grid follows the poles but is held fixed in the derivative.
+    Zero-width lines (``gamma == 0``) are not negative anywhere and are left
+    out, as are slots with no residue.
+    """
+    e, g, a, b = ps.eps, ps.gamma, ps.a, ps.b
+    on = (g > 0) & ((a != 0) | (b != 0))
+    t = torch.linspace(-reach, reach, int(nodes), dtype=e.dtype, device=e.device)
+    with torch.no_grad():
+        w = e.unsqueeze(-1) + g.unsqueeze(-1) * torch.sinh(t)               # (N, P, K)
+        # a slot not in use adds no node: its nodes sit on the row's first pole in use
+        first = on.to(e.dtype).argmax(-1, keepdim=True)
+        centre = e.gather(-1, first).unsqueeze(-1).expand_as(w)
+        w = torch.where(on.unsqueeze(-1), w, centre).flatten(1).sort(-1).values   # (N, P K)
+    x = w.unsqueeze(-1) - e.unsqueeze(1)                                    # (N, P K, P)
+    gg = torch.where(on, g, torch.ones_like(g)).unsqueeze(1)
+    A = ((a.unsqueeze(1) * gg - b.unsqueeze(1) * x) / (math.pi * (x * x + gg * gg))
+         * on.unsqueeze(1).to(e.dtype)).sum(-1)                             # (N, P K)
+    neg = torch.relu(-A)
+    return 0.5 * ((neg[:, 1:] + neg[:, :-1]) * (w[:, 1:] - w[:, :-1])).sum(-1)
+
+
 def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch.Tensor,
                beta: float, x_fit: torch.Tensor, target: torch.Tensor, sigma: torch.Tensor,
                W: torch.Tensor, lam: float, start: torch.Tensor | None, iters: int,
@@ -672,7 +711,9 @@ def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch
     """Levenberg--Marquardt on the refinement objective; returns ``u`` ``(N, P, 4)``.
 
     Residuals per sample: the whitened data misfit (L) and ``sqrt(lam)`` times
-    the offset of each present token from its start (4 P).  Float64, exact
+    the offset of each present token from its start (4 P); with
+    :data:`NEGATIVE_WEIGHT_TOLERANCE` set, one more: the negative spectral
+    weight as a share of the norm, over that tolerance.  Float64, exact
     Jacobian (pole derivatives in closed form, coordinate map by autograd),
     rows in chunks so the per-node derivative tensor stays bounded.
     """
@@ -685,6 +726,7 @@ def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch
     Wd = W.to(dd)
     nu_max = flow.nu_max(beta)
     root = math.sqrt(float(lam))
+    tol = NEGATIVE_WEIGHT_TOLERANCE
     N, P, _ = z0.shape
     out = torch.empty(N, P, 4, dtype=dd, device=z0.device)
     for i0 in range(0, N, chunk):
@@ -712,16 +754,24 @@ def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch
                 with torch.no_grad():
                     ps = flow.coords.decode(torch.cat([u, pres], -1), norm=nrm, nu_max=nu_max, lines=ln)
                     rd = ((fwd(ps, x, kernel_matrix=K) - tgt) / (sig * fac)) @ Wd.T
+                    if tol is not None:
+                        rt = torch.cat([rt, (negative_weight(ps) / nrm / tol).unsqueeze(-1)], -1)
                 return torch.cat([rd, rt], -1), None
             with torch.enable_grad():
                 ug = u.detach().requires_grad_(True)
                 ps = flow.coords.decode(torch.cat([ug, pres], -1), norm=nrm, nu_max=nu_max, lines=ln)
                 th = torch.stack([ps.eps, ps.gamma, ps.a, ps.b], -1).reshape(n, -1)
                 Jt = rowwise_jacobian(th, ug)                       # (n, 4P, 4P)
+                if tol is not None:
+                    rn = negative_weight(ps) / nrm / tol
+                    (Jn,) = torch.autograd.grad(rn.sum(), ug)
             # with lines, the quadrature is done for the present poles that are not lines only
             G, dG = fwd.jacobian(ps.detach(), x, K, active=None if ln is None else present & ~ln)
             rd = ((G - tgt) / (sig * fac)) @ Wd.T
             Jd = Wd @ ((dG.reshape(n, -1, 4 * P) @ Jt) / (sig * fac).unsqueeze(-1))
+            if tol is not None:
+                return (torch.cat([rd, rt, rn.detach().unsqueeze(-1)], -1),
+                        torch.cat([Jd, tether_jac, Jn.reshape(n, 1, -1)], 1))
             return torch.cat([rd, rt], -1), torch.cat([Jd, tether_jac], 1)
 
         u = u0.reshape(n, -1)

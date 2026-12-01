@@ -264,3 +264,34 @@ def test_tokens_marked_as_lines_decode_and_fit_as_zero_width_lines():
     z_new, born, ln_new = add_pole(low, zc, ps, generator=torch.Generator().manual_seed(1), lines=ln)
     assert bool(born.all()) and (ln_new.sum(-1) == 3).all() and (ln.sum(-1) == 2).all()
     assert ((z_new[..., 4] > 0).sum(-1) == 3).all()
+
+
+def test_the_fit_holds_negative_spectral_weight_down(monkeypatch):
+    """Two exact lines, proposals of four narrow poles: fitted without the restraint (the
+    default) the samples carry more than 1% of negative weight; with it clearly less, and
+    they still fit the data."""
+    import poleflow.models.flow as flow_module
+    from poleflow.models.flow import negative_weight, refine_samples
+    torch.manual_seed(0)
+    beta = 8.0
+    m = FlowPosterior(d_model=32, enc_layers=1, flow_layers=1, n_heads=2, d_ff=64).eval()
+    x = torch.linspace(0.0, 1.0, 65)
+    e = torch.tensor([-1.2, 0.8], dtype=torch.float64) * beta
+    w = torch.tensor([0.4, 0.6], dtype=torch.float64)
+    G = (w * torch.exp(-x.double()[:, None] * e) / (1.0 + torch.exp(-e))).sum(-1).float()
+    sigma = torch.full_like(G, 1e-3 * float(G.max()))
+    g0 = m.coords.gamma_min
+    lab = {"eps": torch.tensor([[-1.5, -0.9, 0.5, 1.1]]) * beta, "gamma": torch.full((1, 4), 2.0 * g0),
+           "a": torch.tensor([[0.2, 0.2, 0.3, 0.3]]), "b": torch.zeros(1, 4)}
+    z0 = torch.cat([m.coords.encode(lab), torch.zeros(1, m.P - 4, 5)], 1)
+    z0[0, 4:, 4] = -1.0
+    z0 = z0.repeat(4, 1, 1) + 0.1 * torch.randn(4, m.P, 5) * torch.tensor([1.0, 1.0, 1.0, 1.0, 0.0])
+    args = (torch.ones(4), beta, x, G.expand(4, -1), sigma.expand(4, -1), torch.eye(65), 10.0)
+    assert flow_module.NEGATIVE_WEIGHT_TOLERANCE is None                       # off by default
+    ps_free, chi_free = refine_samples(m, z0, *args)
+    monkeypatch.setattr(flow_module, "NEGATIVE_WEIGHT_TOLERANCE", 3e-3)
+    ps, chi = refine_samples(m, z0, *args)
+    neg, neg_free = negative_weight(ps), negative_weight(ps_free)
+    assert float(neg_free.min()) > 1e-2
+    assert bool((neg < neg_free).all()) and float(neg.mean()) < 0.7 * float(neg_free.mean())
+    assert float(chi.max()) < 1.0 and float(chi_free.max()) < 1.0

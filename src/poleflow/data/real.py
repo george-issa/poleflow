@@ -162,8 +162,42 @@ class MeasuredGreens:
         statistics one -- see :meth:`pinned_deviation`.
         """
         s = self.sigma[: self.n_independent]
-        keep = s > 1e-8 * float(s.max())
+        keep = (s > 1e-8 * float(s.max())) & ~self._rounded()
         return torch.nonzero(keep).flatten()
+
+    def _rounded(self) -> torch.Tensor:
+        """Mask over the first ``n_independent`` slices: more than :data:`ROUNDED_SHARE` of the
+        bins hold one and the same value there.  A first slice without any scatter is not
+        counted: G(0) = 1/2 is pinned by particle-hole symmetry, and no other slice is."""
+        b = self.bins[:, : self.n_independent]
+        srt = torch.sort(b, dim=0).values
+        same = srt[1:] == srt[:-1]
+        run = torch.zeros(b.shape[1], dtype=torch.long, device=b.device)
+        longest = torch.zeros_like(run)
+        for row in same:                                    # longest run of equal values, per slice
+            run = (run + 1) * row
+            longest = torch.maximum(longest, run)
+        s = self.sigma[: self.n_independent]
+        rounded = (longest + 1).double() / b.shape[0] > ROUNDED_SHARE
+        rounded[0] = rounded[0] and bool(s[0] > 1e-8 * float(s.max()))
+        return rounded
+
+    @property
+    def rounded_slices(self) -> torch.Tensor:
+        r"""Indices of the slices whose bins were written with too few digits.
+
+        Bins saved with a fixed number of decimals lose the slices where
+        :math:`G` is small: most bins then hold the same rounded value, the
+        error bar comes from the few that differ, and the mean is off by up to
+        half the last digit, which is many such error bars.  Measured on a
+        gapped spectrum at :math:`\beta = 20` with 100 bins written with six
+        decimals: the exact :math:`G` scores a per-point :math:`\chi^2` of 60
+        with these slices and 1.5 without them.  A slice counts as rounded when
+        more than :data:`ROUNDED_SHARE` of its bins hold one value, all of
+        them included; it is left out of :attr:`statistical_slices`, and the
+        report says so.
+        """
+        return torch.nonzero(self._rounded()).flatten()
 
     def pinned_deviation(self, G_recon: torch.Tensor) -> float:
         r"""Largest violation of the exactly-pinned slices, if any exist."""
@@ -202,6 +236,10 @@ class MeasuredGreens:
         cache = self._cov or {}
         if key not in cache:
             slices = self.statistical_slices
+            if slices.numel() == 0:
+                raise ValueError("no time slice can be fitted: at every one of them more than half of the "
+                                 "bins hold one and the same value. The bins were written with too few "
+                                 "digits; write them with more.")
             b = self.bins[:, slices]
             if method == "structured":
                 from .noise import structured_shrunk_correlation
@@ -236,6 +274,34 @@ class MeasuredGreens:
             object.__setattr__(self, "_cov", cache)
         return cache[key]
 
+    def calibration(self, min_eigenvalue: float = 0.0, method: str = "lw") -> dict:
+        r"""What the exact :math:`G(\tau)` scores under the whitener of :meth:`covariance`.
+
+        The covariance is estimated from the bins, and with few bins per time
+        slice the exact :math:`G` scores well above ``chi2_target`` of
+        :meth:`covariance`.  The score is measured here on bins held out of
+        the estimate (:func:`poleflow.data.noise.cross_validated_calibration`).
+        Returns ``chi2_target`` (per-point :math:`\chi^2` of the exact
+        :math:`G`), ``chi2_spread`` (its relative standard deviation, not
+        below :math:`\sqrt{2/L}`), ``box_sigma`` (half-width that holds all
+        its whitened residuals with probability 0.99) and ``factor``
+        (``chi2_target`` over that of :meth:`covariance`).  With fewer than 4
+        bins none can be held out: the values of :meth:`covariance` and of a
+        known covariance (``box_sigma`` is ``None``), which the exact
+        :math:`G` does not meet.
+        """
+        cov = self.covariance(min_eigenvalue, method=method)
+        if "calibration" not in cov:
+            from .noise import cross_validated_calibration
+            sl = cov["slices"]
+            cov["calibration"] = cross_validated_calibration(
+                self.bins[:, sl], self.tau[sl], method=method, min_eigenvalue=float(min_eigenvalue))
+        c, floor = cov["calibration"], math.sqrt(2.0 / max(int(cov["slices"].numel()), 1))
+        if c is None:
+            return {"chi2_target": cov["chi2_target"], "chi2_spread": floor, "box_sigma": None, "factor": 1.0}
+        return {"chi2_target": c["target"], "chi2_spread": max(c["spread"], floor), "box_sigma": c["box"],
+                "factor": c["target"] / cov["chi2_target"]}
+
     def check_sum_rule(self, tol: float = 5e-3) -> dict:
         r"""Verify :math:`G(0) + G(\beta) = 1` and report the deviation.
 
@@ -250,10 +316,20 @@ class MeasuredGreens:
         return {"norm": norm, "deviation": abs(norm - 1.0),
                 "ok": abs(norm - 1.0) < tol}
 
-    def summary(self, min_eigenvalue: float = 0.0) -> str:
+    def summary(self, min_eigenvalue: float = 0.0, held_out: bool = False) -> str:
+        """The bins in a few lines.  With ``held_out`` the misfit line is the one the posterior
+        report uses (:meth:`calibration`, structured covariance), not the in-sample value."""
         sr = self.check_sum_rule()
         cov = self.covariance(min_eigenvalue)
         rho, e_chi2 = cov["rho"], cov["chi2_target"]
+        if held_out:
+            cal = self.calibration(min_eigenvalue, method="structured")
+            how = ("measured on bins held out of the covariance" if cal["box_sigma"] is not None
+                   else "taken for a known covariance: fewer than 4 bins, none can be held out")
+            misfit = f"  misfit    : the exact G(tau) would score chi2 = {cal['chi2_target']:.4f} ({how})\n"
+        else:
+            misfit = (f"  LW rho    : {rho:.4f}  (floor {min_eigenvalue:g})"
+                      f"  ->  chi2 at a perfect fit = {e_chi2:.4f}\n")
         return (
             f"{self.label or 'MeasuredGreens'}\n"
             f"  beta      : {self.beta:g}   dtau = {float(self.tau[1]-self.tau[0]):g}\n"
@@ -267,10 +343,9 @@ class MeasuredGreens:
             f"({'ok' if sr['ok'] else 'CHECK CONVENTION'})\n"
             f"  noise     : sigma(beta/2) = {float(self.sigma[self.n_tau//2]):.2e} "
             f"per bin, {float(self.sigma_mean[self.n_tau//2]):.2e} on the mean\n"
-            f"  LW rho    : {rho:.4f}  (floor {min_eigenvalue:g})"
-            f"  ->  chi2 at a perfect fit = {e_chi2:.4f}\n"
+            f"{misfit}"
             f"  bins/slices: {self.n_bins}/{self.n_independent}"
-            f"{'   *** N_bins <= L_tau: raise min_eigenvalue ***' if self.n_bins <= self.n_independent else ''}\n"
+            f"{'   *** N_bins <= L_tau: raise min_eigenvalue ***' if self.n_bins <= self.n_independent and not held_out else ''}\n"
             f"  reference : {'yes' if self.reference is not None else 'none'}"
         )
 
@@ -322,7 +397,13 @@ def from_bins(
         ``"auto"`` (default) decides from the data, see
         :func:`endpoint_convention`, and raises when they fit neither reading.
     """
+    beta = float(beta)
+    if not (math.isfinite(beta) and beta > 0):
+        raise ValueError(f"beta must be a positive number, got {beta:g}")
     b = torch.as_tensor(np.asarray(bins), dtype=dtype)
+    if b.ndim == 2 and b.shape[0] < 2:
+        raise ValueError(f"the bins hold {b.shape[0]} row: at least two bins are needed for error bars "
+                         "(one row per bin, one column per time slice)")
     if b.ndim == 2 and not bool(torch.isfinite(b).all()):
         bad = (~torch.isfinite(b)).nonzero()
         raise ValueError(f"the bins hold {len(bad)} values that are not finite numbers (the first "
@@ -491,6 +572,10 @@ def read_holstein_cube(
     return mg
 
 
+#: Share of the bins of a time slice that may hold one and the same value before the slice counts
+#: as rounded away (:attr:`MeasuredGreens.rounded_slices`).  With Gaussian bins rounded to a step
+#: ``q`` the most common value holds half the bins at ``q`` = 1.35 standard deviations.
+ROUNDED_SHARE = 0.5
 #: Excess kurtosis above which the bins of a time slice count as far from Gaussian.
 HEAVY_KURTOSIS = 3.0
 
@@ -503,13 +588,13 @@ def bin_statistics(bins: torch.Tensor) -> dict:
     :math:`G(\tau)` is then heavy-tailed, most bins sit close together and a
     rare one lies far out.  A run or a part of a run without such a bin has a
     small error bar and a mean that is off by many of them.  Measured on the
-    runs of exactly solvable clusters (docs/TRAINING.md (xxxv)): at
+    runs of exactly solvable clusters (docs/TRAINING.md (xxxv), (xlv)): at
     :math:`\beta = 8` the bins of 85% of the time slices have an excess
     kurtosis above 3 (median 28), blocks of 25 bins differ from the full mean
-    by 6 of their own error bars, and intervals from subsets of the bins hold
-    the exact answer 0.6 to 0.7 of the time instead of 0.9; at
-    :math:`\beta = 2` and on the Holstein cell it is 2 to 15% of the slices
-    and the intervals hold.
+    by 6 of their own error bars, and the 90% intervals from subsets of the
+    bins hold the exact weight 0.59 to 0.98 of the time in the
+    resolution-matched windows and 0.55 to 0.95 in sharp ones; at
+    :math:`\beta = 2` and on the Holstein cell it is 2 to 15% of the slices.
 
     Returns, over the time slices that have any variance: ``heavy_share`` (the
     share whose bins have excess kurtosis above :data:`HEAVY_KURTOSIS`; 0 for

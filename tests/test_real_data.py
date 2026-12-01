@@ -87,6 +87,126 @@ def test_chi2_target_approaches_one_when_bins_outnumber_slices():
     assert starved.covariance()["chi2_target"] < mg.covariance()["chi2_target"] - 0.1
 
 
+def test_the_exact_G_is_not_rejected_when_the_covariance_comes_from_few_bins():
+    """With few bins per time slice the exact G scores well above ``chi2_target`` of
+    ``covariance``; ``calibration`` measures on held-out bins what it does score, and how far its residuals reach."""
+    from poleflow.posterior import box_half_width
+
+    L, beta = 60, 10.0
+    tau = torch.linspace(0.0, beta, L + 2, dtype=torch.float64)[1:-1]
+    # noise at tau correlated with the noise at beta - tau, as in particle-hole symmetric data:
+    # not the exponential decay the estimator shrinks towards
+    E = torch.exp(-(tau.reshape(-1, 1) - tau.reshape(1, -1)).abs())
+    A = 0.8 * torch.eye(L, dtype=torch.float64) + 0.6 * torch.eye(L, dtype=torch.float64).flip(0)
+    R = A @ E @ A.T
+    R = R / (R.diagonal().sqrt().reshape(-1, 1) * R.diagonal().sqrt().reshape(1, -1))
+    w, V = torch.linalg.eigh(R)
+    root = V * w.clamp_min(0.0).sqrt()
+    G = 0.5 * torch.exp(-tau) + 0.5 * torch.exp(-(beta - tau))
+
+    def score(n_bins, seed):
+        """chi2 of the exact G over the two targets, and its largest whitened residual over the box."""
+        g = torch.Generator().manual_seed(seed)
+        bins = G + 1e-3 * torch.randn(n_bins, L, generator=g, dtype=torch.float64) @ root.T
+        mg = MeasuredGreens(bins=bins, tau=tau, beta=beta, includes_endpoints=False)
+        cov, cal = mg.covariance(1e-10, method="structured"), mg.calibration(1e-10, method="structured")
+        r = cov["inv_sqrt_R"] @ ((mg.mean - G) / (cov["sigma"] / math.sqrt(n_bins)))
+        c = float((r ** 2).mean())
+        return {"old": c / cov["chi2_target"], "new": c / cal["chi2_target"],
+                "rejected_old": c / cov["chi2_target"] > 1.0 + 3.0 * math.sqrt(2.0 / L),
+                "rejected": c / cal["chi2_target"] > 1.0 + 3.0 * cal["chi2_spread"],
+                "outside": float(r.abs().max()) > max(cal["box_sigma"], box_half_width(L)), "cal": cal}
+
+    few = [score(120, s) for s in range(16)]
+    old, new = np.mean([f["old"] for f in few]), np.mean([f["new"] for f in few])
+    assert old > 1.3 and sum(f["rejected_old"] for f in few) >= 4     # the target of the sample alone is too low
+    assert 0.8 < new < 1.2
+    assert sum(f["rejected"] for f in few) <= 1          # the exact G is accepted
+    assert sum(f["outside"] for f in few) <= 1           # and is inside the box of the range from the data alone
+    assert few[0]["cal"]["chi2_spread"] > math.sqrt(2.0 / L)
+
+    cal = score(6000, 0)["cal"]                           # many bins: the values of a known covariance
+    assert abs(cal["factor"] - 1.0) < 0.05
+    assert abs(cal["chi2_spread"] - math.sqrt(2.0 / L)) < 0.03
+    assert abs(cal["box_sigma"] - box_half_width(L)) < 0.4
+
+
+def test_slices_whose_bins_were_rounded_away_are_left_out_of_the_fit():
+    """Bins written with six decimals: where G is small most bins hold one value, the error bar
+    comes from the few that differ and the mean is off by many of them.  Those slices are left
+    out, and the exact G then scores what the held-out target says."""
+    beta, L, N = 20.0, 81, 100
+    tau = torch.linspace(0.0, beta, L, dtype=torch.float64)
+    e = torch.tensor([-1.4, 1.4], dtype=torch.float64)
+    G = (0.5 * torch.exp(-tau[:, None] * e - torch.nn.functional.softplus(-beta * e))).sum(-1)
+    z = torch.randn(N, L, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    for k in range(1, L):
+        z[:, k] = 0.8 * z[:, k - 1] + 0.6 * z[:, k]
+    bins = (G + 2e-3 * (G + 1e-7) * z).numpy()
+
+    full = from_bins(bins, beta, dtype=torch.float64)
+    assert full.rounded_slices.numel() == 0 and full.statistical_slices.numel() == L - 1
+    cut = from_bins(np.round(bins, 6), beta, dtype=torch.float64)
+    gone = set(cut.rounded_slices.tolist())
+    assert len(gone) >= 5
+    cov, cal = cut.covariance(1e-10, method="structured"), cut.calibration(1e-10, method="structured")
+    sl = cov["slices"]
+    assert not gone & set(sl.tolist()) and sl.numel() >= 20
+    assert 0.5 < cal["chi2_target"] < 3.0 and cal["box_sigma"] < 10.0      # was 6e23 and 2e13
+    r = cov["inv_sqrt_R"] @ ((cut.mean[sl] - G[sl]) / (cov["sigma"] / math.sqrt(N)))
+    assert float((r ** 2).mean()) < cal["chi2_target"] * (1.0 + 3.0 * cal["chi2_spread"])   # 60 with them
+    # slices pinned by a symmetry are not counted as rounded
+    pinned = from_bins(np.concatenate([np.full((N, 1), 0.5), bins[:, 1:-1], np.full((N, 1), 0.5)], axis=1), beta,
+                       dtype=torch.float64)
+    assert pinned.rounded_slices.numel() == 0
+    # a slice where every bin holds the same rounded value is counted, and what the model is shown
+    # as the error bar of the lost slices is that of the fitted ones, not that of the last digit
+    from poleflow.posterior import check_measured, continue_measured
+    flat = (np.round(bins, 6).std(0)[:-1] < 1e-15).sum()
+    assert flat >= 5 and len(gone) + sl.numel() == L - 1
+    seen = {}
+
+    def spy(flow, G, x, beta_, sigma, *a, **kw):
+        seen.update(sigma=sigma, notes=kw.get("notes"))
+
+    import poleflow.posterior as P
+    old, P.continue_posterior = P.continue_posterior, spy
+    try:
+        continue_measured(None, cut)
+    finally:
+        P.continue_posterior = old
+    lost = torch.tensor(sorted(gone))
+    shown, smallest = seen["sigma"][lost].double(), float(cov["sigma"].min()) / math.sqrt(N)
+    assert smallest * (1 - 1e-9) <= float(shown.min()) and float(shown.max()) < 3.0 * smallest   # not a digit's
+    rel = lambda s, mg: float((s / mg.mean.abs().max()).median())
+    assert 0.5 < rel(seen["sigma"], cut) / rel(full.sigma_mean, full) < 2.0  # the error bar of the run
+    assert f"at {len(gone)} of the {L - 1} time slices" in seen["notes"][0]
+    # rounded until little or nothing is left: refused with the reason
+    for digits, word in ((4, "only"), (2, "only|no time slice")):
+        worse = from_bins(np.round(bins, digits), beta, dtype=torch.float64)
+        with pytest.raises(ValueError, match=word):
+            check_measured(worse)
+    none = MeasuredGreens(bins=torch.full((8, 5), 0.25, dtype=torch.float64) , tau=torch.linspace(0, 1, 5), beta=1.0)
+    with pytest.raises(ValueError, match="no time slice can be fitted"):
+        none.covariance()
+
+
+def test_bins_are_held_out_from_four_bins_up():
+    from scipy.stats import t as student
+
+    bins, tau, beta = synthetic_bins(n_bins=16, n_tau=41)
+    for n in (2, 3):                                     # none can be held out: a known covariance
+        cal = MeasuredGreens(bins=bins[:n], tau=tau, beta=beta).calibration(1e-10, method="structured")
+        assert cal["box_sigma"] is None and cal["factor"] == 1.0
+    for n in (4, 6, 10, 16):
+        mg = MeasuredGreens(bins=bins[:n], tau=tau, beta=beta)
+        cal = mg.calibration(1e-10, method="structured")
+        assert math.isfinite(cal["chi2_target"]) and cal["factor"] > 1.0
+        if n <= 14:                                      # one bin held out: only n splits, so not below
+            L = int(mg.statistical_slices.numel())       # the box of a Student distribution
+            assert cal["box_sigma"] >= float(student.isf(0.01 / (2 * L), n - 2)) - 1e-9
+
+
 def test_eigenvalue_floor_bounds_the_whitener():
     """The floor caps the whitener's amplification at 1/sqrt(floor)."""
     bins, tau, beta = synthetic_bins(n_bins=45, n_tau=41)

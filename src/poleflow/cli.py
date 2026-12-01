@@ -40,18 +40,29 @@ import torch
 from . import __version__
 
 
-def _load_measured(args, need_bins: bool = True):
-    """Shared --bins/--beta handling with the sum-rule gate."""
+def _load_measured(args, need_bins: bool = True, report: bool = False):
+    """Shared --bins/--beta handling with the sum-rule gate.  ``report``: the summary shows the
+    misfit the posterior report uses."""
     from .data import read_text_bins
 
     if args.beta is None:
         sys.exit("--bins requires --beta")
+    if not (math.isfinite(args.beta) and args.beta > 0):
+        sys.exit(f"--beta must be a positive number, got {args.beta:g}.")
+    if not os.path.isfile(args.bins):
+        sys.exit(f"{args.bins}: no such file (--bins).")
     try:
         mg = read_text_bins(args.bins, args.beta, sign_flip=args.sign_flip,
                             dtype=torch.float64, endpoint=getattr(args, "endpoint", "auto"))
     except ValueError as e:
         sys.exit(f"{args.bins}: {e}\nRefusing to continue.")
-    print(mg.summary(getattr(args, "min_eigenvalue", 0.0)))
+    try:
+        if report:
+            print(mg.summary(getattr(args, "min_eigenvalue", 0.0) or 1e-10, held_out=True))
+        else:
+            print(mg.summary(getattr(args, "min_eigenvalue", 0.0)))
+    except ValueError as e:                          # no time slice left to fit
+        sys.exit(f"{args.bins}: {e}\nRefusing to continue.")
     print()
     sr = mg.check_sum_rule()
     if not sr["ok"]:
@@ -89,7 +100,19 @@ def _continue_posterior(args) -> None:
     from .models.flow import load_flow
     from .posterior import continue_measured
 
-    mg = _load_measured(args)
+    from .posterior import check_measured
+    from .resolution import check_edges
+
+    if args.edges is not None:
+        try:
+            check_edges(args.edges)
+        except ValueError as e:
+            sys.exit(f"--edges: {e}.")
+    mg = _load_measured(args, report=True)
+    try:
+        check_measured(mg)
+    except ValueError as e:
+        sys.exit(f"{args.bins}: {e}")
     flow = load_flow(args.checkpoint)
     print(f"model: flow posterior, {sum(p.numel() for p in flow.parameters()):,} parameters, "
           f"{flow.P} poles per sample")
@@ -100,6 +123,7 @@ def _continue_posterior(args) -> None:
     omega = np.linspace(args.omega_min, args.omega_max, args.n_omega or 4001)
     rep = continue_measured(flow, mg, min_eigenvalue=args.min_eigenvalue or 1e-10,
                             n_samples=args.samples or 200, omega=omega, discrete=args.discrete,
+                            edges=args.edges,
                             generator=torch.Generator().manual_seed(args.seed))
     print(rep.summary())
     if args.out:
@@ -114,6 +138,8 @@ def _continue_posterior(args) -> None:
 
 
 def cmd_continue(args) -> None:
+    if not os.path.isfile(args.checkpoint):
+        sys.exit(f"{args.checkpoint}: no such file (--checkpoint).")
     if _is_flow_checkpoint(args.checkpoint):
         return _continue_posterior(args)
     args.n_omega = args.n_omega or 801
@@ -532,8 +558,9 @@ def main(argv=None) -> None:
                        description="Continue G(tau) bins to A(omega).  With a "
                        "flow-posterior checkpoint this prints the posterior "
                        "report: the band of A(omega), how well the samples fit "
-                       "the bins, the weight per frequency window with its "
-                       "interval next to what the data alone allow, and "
+                       "the bins, the resolution of the data, the weight per "
+                       "frequency window (edges as soft as that resolution) with "
+                       "its interval next to what the data alone allow, and "
                        "warnings.")
     _add_bins_args(c)
     c.add_argument("--checkpoint", required=True, help="trained model (.pt)")
@@ -548,6 +575,10 @@ def main(argv=None) -> None:
                         "are then fitted as zero-width lines, and the window intervals of the "
                         "posterior report allow every other feature to be one sharp line "
                         "(flow checkpoints)")
+    c.add_argument("--edges", type=float, nargs="+", default=None, metavar="OMEGA",
+                   help="edges of the frequency windows of the report's main table, ascending "
+                        "(default: chosen from the resolution of the data).  Each edge is as "
+                        "soft as the data resolve at its frequency (flow checkpoints)")
     c.add_argument("--refine", action="store_true",
                    help="refine the latent code against this dataset first")
     c.add_argument("--refine-steps", type=int, default=2000)

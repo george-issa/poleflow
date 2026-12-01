@@ -111,6 +111,32 @@ def test_the_command_reads_a_file_that_stops_before_beta_and_refuses_a_spin_summ
     with pytest.raises(SystemExit) as e:
         _load_measured(args(doubled))
     assert "spin-summed" in str(e.value)
+    for beta in (-BETA, 0.0, float("nan")):                 # a beta that is not one: said in one line
+        bad = args(short)
+        bad.beta = beta
+        with pytest.raises(SystemExit) as e:
+            _load_measured(bad)
+        assert "--beta must be a positive number" in str(e.value)
+        with pytest.raises(ValueError, match="beta must be a positive number"):
+            from_bins(bins, beta)
+
+
+def test_edges_and_too_few_bins_are_refused_before_anything_is_fitted():
+    from poleflow.posterior import continue_measured, continue_posterior
+    from poleflow.resolution import check_edges
+    assert check_edges([-1, np.float32(1.5)]) == (-1.0, 1.5)
+    for bad in ([1.0, -1.0], [1.0, 1.0], [0.0, float("inf")], [float("nan"), 1.0], [], ["a"]):
+        with pytest.raises(ValueError, match="edges must be"):
+            check_edges(bad)
+    bins = make_bins()
+    mg = from_bins(bins, BETA)
+    with pytest.raises(ValueError, match="edges must be"):          # no flow is touched: None will do
+        continue_posterior(None, mg.mean, mg.x, BETA, mg.sigma_mean, edges=[1.0, -1.0])
+    with pytest.raises(ValueError, match="3 bins are too few for error bars"):
+        continue_measured(None, from_bins(bins[:3], BETA))
+    with pytest.raises(ValueError, match="at least two bins"):
+        from_bins(bins[:1], BETA)
+    assert from_bins(bins, np.array(BETA)).beta == BETA             # a 0-d array is a number
 
 
 def test_gaussian_bins_pass_the_check_and_heavy_tailed_bins_do_not():

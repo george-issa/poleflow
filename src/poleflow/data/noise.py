@@ -286,6 +286,73 @@ def chi2_target(R_used: torch.Tensor, R_sample: torch.Tensor) -> float:
     return float(torch.linalg.solve(A, B).diagonal().sum() / L)
 
 
+def cross_validated_calibration(bins: torch.Tensor, x: torch.Tensor, method: str = "structured",
+                                min_eigenvalue: float = 0.0, held_out: float = 0.1, n_splits: int = 96,
+                                confidence: float = 0.99, seed: int = 0) -> dict | None:
+    r"""What the exact :math:`G(\tau)` scores under a whitener estimated from these bins.
+
+    :func:`chi2_target` puts the sample correlation in the place of the true
+    one.  The whitener was fitted to that same sample, so the target comes out
+    too low, and by more the fewer bins there are per time slice.  Measured on
+    Gaussian bins drawn around an exact :math:`G(\tau)` with 159 time slices
+    (docs/TRAINING.md (xlv)): the exact :math:`G` scores 1.82 times that
+    target with 100 bins, 1.39 with 200, 1.27 with 400, 1.09 with 1600, and
+    its largest whitened residual is outside a box sized for a known
+    covariance in 10 of 40 datasets of 100 bins.
+
+    Here the score is measured on bins the whitener has not seen.  A tenth of
+    the bins (``held_out``) is set aside, the correlation is estimated from
+    the rest as from all (``method``, ``min_eigenvalue``), and the difference
+    of the two means, scaled to the error of the mean of all bins, is
+    whitened with that estimate.  For independent Gaussian bins it has the
+    distribution of the residual of the exact :math:`G`.  ``n_splits`` random
+    splits.
+
+    Returns ``target`` (mean per-point :math:`\chi^2`), ``spread`` (its
+    standard deviation over its mean; :math:`\sqrt{2/L}` for a known
+    covariance) and ``box`` (the half-width meant to hold every whitened
+    residual with probability ``confidence``); ``None`` with fewer than 4
+    bins.
+
+    Measured on Gaussian bins with 41 time slices, 300 to 400 datasets per
+    count (docs/TRAINING.md (xlvii)): the exact :math:`G` scores a median
+    0.16 of ``target`` with 4 bins, 0.58 with 6, 0.80 with 8, 0.90 with 16,
+    0.99 with 100, and is above ``target`` by three ``spread`` in at most 2%
+    of the datasets.  Its largest whitened residual is outside the box in
+    0.5 to 3% of the datasets, not in 1%.  Up to 14 bins a single bin is held
+    out, there are only as many splits as bins, and the box is not below that
+    of a Student distribution with ``N`` - 2 degrees of freedom; without
+    that, 5 to 7% were outside.
+    """
+    X = bins.detach().cpu().to(torch.float64)
+    xd = x.detach().cpu().to(torch.float64).reshape(-1)
+    N = X.shape[0]
+    if N < 4:
+        return None
+    m = max(1, int(round(float(held_out) * N)))
+    g = torch.Generator().manual_seed(int(seed))
+    # no division by a scatter of nothing where the bins left in are all equal
+    s_floor = 1e-6 * X.std(0, unbiased=True)
+    score, largest = [], []
+    for _ in range(int(n_splits)):
+        perm = torch.randperm(N, generator=g)
+        out, rest = X[perm[:m]], X[perm[m:]]
+        if method == "structured":
+            s, R, _, _ = structured_shrunk_correlation(rest, xd, min_eigenvalue=min_eigenvalue)
+        else:
+            s, R, _ = ledoit_wolf_correlation(rest, min_eigenvalue=min_eigenvalue)
+        d = (out.mean(0) - rest.mean(0)) / torch.maximum(s, s_floor) / math.sqrt(1.0 / m + 1.0 / (N - m))
+        w = whitener(R) @ d
+        score.append(float((w ** 2).mean()))
+        largest.append(float(w.abs().max()))
+    score = torch.tensor(score, dtype=torch.float64)
+    box = float(torch.quantile(torch.tensor(largest, dtype=torch.float64), float(confidence)))
+    if m == 1:
+        from scipy.stats import t as student
+        box = max(box, float(student.isf((1.0 - float(confidence)) / (2.0 * X.shape[1]), N - 2)))
+    return {"target": float(score.mean()), "spread": float(score.std(unbiased=False) / score.mean()), "box": box}
+
+
 def whitener(R: torch.Tensor) -> torch.Tensor:
     r""":math:`R^{-1/2}` by symmetric eigendecomposition.
 

@@ -15,7 +15,8 @@ What a user gets from :func:`continue_posterior`
    the report sets the posterior interval of the spectral weight next to the
    **prior-free bracket**: the smallest and largest weight any non-negative,
    normalised spectrum can put in that window while every whitened residual
-   stays within :data:`BOX_SIGMA` standard deviations.  That bracket uses the
+   stays within :func:`box_half_width` standard deviations (3.5 to 4.2: the
+   true spectrum satisfies it with probability 0.99).  That bracket uses the
    kernel, the data and the error bars, and nothing learned.  The ratio of
    the two widths (the *share*) is how much of the bracket the posterior
    still spans; one minus it is the localisation the prior supplied.  It is
@@ -54,7 +55,8 @@ import torch
 from .physics import PoleGreens, SpectralQuadrature
 from .physics.poles import PoleSet, line_density
 
-__all__ = ["PosteriorReport", "continue_posterior", "prior_free_bounds", "BOX_SIGMA",
+__all__ = ["PosteriorReport", "continue_posterior", "prior_free_bounds", "BOX_SIGMA", "BOX_CONFIDENCE",
+           "box_half_width",
            "DEFAULT_WINDOWS", "BAND_TARGETS", "band_levels", "fit_band_table",
            "weight_at_width_floor", "FLOOR_TRIGGER", "FLOOR_FACTOR", "FLOOR_WITHIN", "FLOOR_FOLLOW",
            "central_interval", "continue_measured", "DISCRETE_DRAWS", "BOUNDS_TIME_LIMIT",
@@ -182,33 +184,123 @@ def fit_band_table(need, rel_noise, beta, noise_edges=(), beta_edges=(), targets
             "beta_edges": [float(v) for v in beta_edges], "levels": levels, "pooled": pooled,
             "truths": counts}
 
-#: Half-width, in standard deviations, of the per-residual box that defines
-#: "consistent with the data" for the prior-free bracket.  With 65 residuals
-#: the truth satisfies it with probability 0.97.
+#: Smallest half-width, in standard deviations, of the per-residual box that defines
+#: "consistent with the data" for the prior-free bracket (:func:`box_half_width`).
 BOX_SIGMA = 3.5
+#: Probability that every residual of the true spectrum is inside the box, for Gaussian noise.
+#: A fixed 3.5 gave 0.97 with 65 residuals but 0.91 with 201 and 0.83 with 401: on one dataset
+#: in ten no spectrum, or not the true one, was inside (TRAINING.md (xli)).
+BOX_CONFIDENCE = 0.99
 #: Share of the time slices with heavy-tailed bins (:func:`poleflow.data.real.bin_statistics`)
 #: from which the report warns that the error bars cannot be relied on.  Gaussian bins give 0 at
 #: any bin count; the DQMC runs whose intervals hold give 0.02 to 0.15; those at beta = 8 whose
 #: subsets fail give 0.35 to 0.86 (TRAINING.md (xxxv), (xxxviii)).
 HEAVY_BINS_SHARE = 0.25
-#: Seconds one linear program of :func:`prior_free_bounds` may take before its window is given up.
+#: What the report says about the posterior intervals of the resolution-matched windows.  They
+#: are plain sample quantiles: a table fitted on draws of the prior would narrow them, and on
+#: spectra unlike the prior the narrowed ones hold too rarely (TRAINING.md (xxxix)).
+RESOLVED_INTERVALS_NOTE = ("sample quantiles; on spectra with exact answers the 5-95% interval held the "
+                           "exact weight 0.94 to 0.97 of the time, 0.89 to 1.00 in single settings")
+#: Accuracy of the range the data alone allow: it is computed for a measure on a frequency grid.
+#: A posterior interval is said to contradict the data only when it is outside by more than this
+#: (the largest distance of an exact weight from the range, over all judges, is 4e-5).
+RANGE_TOLERANCE = 1e-4
+#: Seconds one linear program of :func:`prior_free_bounds` may take before its window is given up
+#: (a third of it for the simplex method, then all of it for the interior-point method).
 BOUNDS_TIME_LIMIT = 30.0
+#: Resolvable cells of the data over which :meth:`PosteriorReport.plot` smooths each sample.
+FIGURE_CELLS = 0.25
+#: Fewest bins :func:`continue_measured` takes.  With fewer, no bin can be held out to measure
+#: what the exact G scores, and error bars taken as known reject the exact G (TRAINING.md (xlvii)).
+MIN_BINS = 4
 #: Default frequency windows (physical units) for weights and brackets.
 DEFAULT_WINDOWS = ((-float("inf"), -3.0), (-3.0, -1.5), (-1.5, -0.5), (-0.5, 0.5),
                    (0.5, 1.5), (1.5, 3.0), (3.0, float("inf")))
 
 
+def box_half_width(n_residuals: int) -> float:
+    """Half-width of the box in standard deviations: with Gaussian noise all ``n_residuals``
+    residuals of the true spectrum are inside it with probability :data:`BOX_CONFIDENCE`.
+    3.5 up to 21 residuals, 3.8 at 65, 4.1 at 201, 4.2 at 401."""
+    from scipy.stats import norm
+
+    return max(BOX_SIGMA, float(norm.isf((1.0 - BOX_CONFIDENCE) / (2.0 * max(int(n_residuals), 1)))))
+
+
+class _DataAlone:
+    """The linear programs behind :func:`prior_free_bounds` for one dataset: a non-negative
+    measure on the frequency nodes ``om`` (physical units; the last two are -inf and +inf),
+    of total weight ``N``, with every whitened residual inside the box."""
+
+    def __init__(self, G, x, beta, sigma, inv_sqrt_R=None, box_sigma: float | None = None,
+                 norm: float | None = None, omega_max: float = 20.0):
+        from .physics.kernel import fermi_kernel
+
+        G = torch.as_tensor(G, dtype=torch.float64).reshape(-1)
+        x = torch.as_tensor(x, dtype=torch.float64).reshape(-1)
+        s = torch.as_tensor(sigma, dtype=torch.float64).reshape(-1)
+        quad = SpectralQuadrature.for_beta(float(beta), dtype=torch.float64)
+        nu = quad.nodes
+        use = (nu.abs() <= omega_max * beta)
+        K = PoleGreens(quad).kernel_matrix(x)[use]                   # (M, L)
+        far = omega_max * torch.logspace(0.0, 4.0, 49, dtype=torch.float64)[1:]
+        far = torch.cat([-far.flip(0), far])
+        at_inf = torch.stack([(x == 1.0), (x == 0.0)]).to(K.dtype)   # weight at -inf, at +inf
+        K = torch.cat([K, fermi_kernel(x.reshape(1, -1), (far * beta).reshape(-1, 1)), at_inf])
+        big = float(np.finfo(float).max)                             # +-inf, inside the open-ended windows
+        self.om = np.concatenate([(nu[use] / beta).numpy(), far.numpy(), [-big, big]])
+        Wm = torch.eye(G.numel(), dtype=torch.float64) if inv_sqrt_R is None \
+            else torch.as_tensor(inv_sqrt_R, dtype=torch.float64)
+        # whitened residual r = W ((G - a K) / sigma);  |r_i| <= box_sigma
+        B = (Wm @ (K / s).T).numpy()                                 # (L, M): r = d - B a
+        d = (Wm @ (G / s)).numpy()
+        box_sigma = box_half_width(d.size) if box_sigma is None else float(box_sigma)
+        self.box_sigma = box_sigma
+        self.N = float(G[0] + G[-1]) if norm is None else float(norm)
+        self.A_ub = np.vstack([B, -B])
+        self.b_ub = np.concatenate([d + box_sigma, box_sigma - d])
+        self.A_eq, self.b_eq = np.ones((1, self.om.size)), np.array([self.N])
+
+    def range(self, c) -> dict:
+        """Smallest and largest value of ``sum_m c_m a_m / N``: ``lo``, ``hi``, ``feasible``."""
+        from scipy.optimize import linprog
+
+        res = {"feasible": True}
+        for key, sign in (("lo", 1.0), ("hi", -1.0)):
+            # The simplex method can stall on these programs (many are degenerate: the bound is
+            # zero); the interior-point method then finishes in seconds, with the same value.
+            for method, limit in (("highs", BOUNDS_TIME_LIMIT / 3.0), ("highs-ipm", BOUNDS_TIME_LIMIT)):
+                r = linprog(sign * np.asarray(c, float), A_ub=self.A_ub, b_ub=self.b_ub, A_eq=self.A_eq,
+                            b_eq=self.b_eq, bounds=(0, None), method=method, options={"time_limit": limit})
+                if r.status in (0, 2):
+                    break
+            if r.status != 0:
+                res["feasible"] = False
+                res[key] = float("nan")
+                # 2: no non-negative spectrum satisfies the box; anything else: not solved in time
+                res["no_spectrum"] = res.get("no_spectrum", False) or r.status == 2
+            else:
+                res[key] = float(sign * r.fun / self.N)
+        return res
+
+
 def prior_free_bounds(G, x, beta, sigma, inv_sqrt_R=None, windows=DEFAULT_WINDOWS,
-                      box_sigma: float = BOX_SIGMA, norm: float | None = None,
-                      omega_max: float = 20.0) -> list[dict]:
+                      box_sigma: float | None = None, norm: float | None = None,
+                      omega_max: float = 20.0, resolution=None) -> list[dict]:
     r"""Smallest and largest spectral weight per window allowed by the data alone.
 
     Two linear programs per window over a non-negative measure on the
     quadrature nodes, :math:`\sum_m a_m = N`, with every whitened residual of
     :math:`G - \sum_m a_m K(x, \nu_m)` inside :math:`\pm` ``box_sigma``.  No
     prior, no smoothness, no pole structure: any positive spectrum the data
-    cannot exclude is admitted, which is why the brackets are wide -- they
-    are the honest statement of what the data alone determine.
+    cannot exclude is admitted.  For windows with sharp edges that is why
+    the brackets are wide -- they are the honest statement of what the data
+    alone determine.  With ``resolution`` (a
+    :class:`poleflow.resolution.Resolution`) the windows have edges as soft
+    as the data's resolution, and the brackets are narrow: measured at
+    beta = 8, error bars 1e-3, 0.02-0.03 of the total weight against 0.3
+    for sharp edges, and the exact weight inside in every window
+    (TRAINING.md (xxxix)).
 
     No bound on the support either: beyond the quadrature (``|omega| <=
     omega_max``) the measure may sit on log-spaced frequencies out to
@@ -221,53 +313,31 @@ def prior_free_bounds(G, x, beta, sigma, inv_sqrt_R=None, windows=DEFAULT_WINDOW
 
     Returns one dict per window: ``lo``, ``hi`` (fractions of the total
     weight), ``window`` and ``feasible``.  ``feasible`` is false, and the
-    bounds NaN, when a program has no solution or is not solved within
-    :data:`BOUNDS_TIME_LIMIT` seconds (seen on one spectrum in 44 at
-    beta = 20 with error bars of 1e-5 and 401 time points, where a program
-    otherwise takes four seconds and that one ran for over ten minutes).
+    bounds NaN, when a program has no solution or is not solved: the
+    simplex method is given a third of :data:`BOUNDS_TIME_LIMIT` seconds,
+    then the interior-point method all of it (the simplex method stalls on
+    some of these programs, which the other solves in seconds to the same
+    value within 4e-6).  Left unsolved after that, on a DQMC dataset of 384
+    runs: windows of 19 runs with relative error bars of 2e-6 to 7e-5, where
+    the whitened problem spans twelve orders of magnitude
+    (TRAINING.md (xlv)).
     """
-    from scipy.optimize import linprog
-
-    from .physics.kernel import fermi_kernel
-
-    G = torch.as_tensor(G, dtype=torch.float64).reshape(-1)
-    x = torch.as_tensor(x, dtype=torch.float64).reshape(-1)
-    s = torch.as_tensor(sigma, dtype=torch.float64).reshape(-1)
-    quad = SpectralQuadrature.for_beta(float(beta), dtype=torch.float64)
-    nu = quad.nodes
-    use = (nu.abs() <= omega_max * beta)
-    K = PoleGreens(quad).kernel_matrix(x)[use]                   # (M, L)
-    far = omega_max * torch.logspace(0.0, 4.0, 49, dtype=torch.float64)[1:]
-    far = torch.cat([-far.flip(0), far])
-    at_inf = torch.stack([(x == 1.0), (x == 0.0)]).to(K.dtype)   # weight at -inf, at +inf
-    K = torch.cat([K, fermi_kernel(x.reshape(1, -1), (far * beta).reshape(-1, 1)), at_inf])
-    big = float(np.finfo(float).max)                             # +-inf, inside the open-ended windows
-    om = np.concatenate([(nu[use] / beta).numpy(), far.numpy(), [-big, big]])
-    Wm = torch.eye(G.numel(), dtype=torch.float64) if inv_sqrt_R is None \
-        else torch.as_tensor(inv_sqrt_R, dtype=torch.float64)
-    # whitened residual r = W ((G - a K) / sigma);  |r_i| <= box_sigma
-    B = (Wm @ (K / s).T).numpy()                                 # (L, M): r = d - B a
-    d = (Wm @ (G / s)).numpy()
-    N = float(G[0] + G[-1]) if norm is None else float(norm)
-    A_ub = np.vstack([B, -B])
-    b_ub = np.concatenate([d + box_sigma, box_sigma - d])
-    A_eq, b_eq = np.ones((1, om.size)), np.array([N])
+    prob = _DataAlone(G, x, beta, sigma, inv_sqrt_R, box_sigma, norm, omega_max)
     out = []
     for lo_w, hi_w in windows:
-        c = ((om >= lo_w) & (om < hi_w)).astype(float)
-        res = {"window": (float(lo_w), float(hi_w)), "feasible": True}
-        for key, sign in (("lo", 1.0), ("hi", -1.0)):
-            r = linprog(sign * c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq,
-                        bounds=(0, None), method="highs", options={"time_limit": BOUNDS_TIME_LIMIT})
-            if r.status != 0:
-                res["feasible"] = False
-                res[key] = float("nan")
-                # 2: no non-negative spectrum satisfies the box; anything else: not solved in time
-                res["no_spectrum"] = res.get("no_spectrum", False) or r.status == 2
-            else:
-                res[key] = float(sign * r.fun / N)
-        out.append(res)
+        c = (((prob.om >= lo_w) & (prob.om < hi_w)).astype(float) if resolution is None
+             else resolution.window(prob.om, lo_w, hi_w))
+        out.append({"window": (float(lo_w), float(hi_w)), **prob.range(c)})
     return out
+
+
+def _window_name(lo: float, hi: float) -> str:
+    """A window between two soft edges, in words."""
+    if math.isinf(lo):
+        return f"below {hi:g}"
+    if math.isinf(hi):
+        return f"above {lo:g}"
+    return f"{lo:g} to {hi:g}"
 
 
 @dataclass
@@ -290,7 +360,15 @@ class PosteriorReport:
     n_samples: int
     n_accepted: int
     n_kept_raw: int                      # accepted samples that needed no refinement
-    windows: list = field(default_factory=list)
+    windows: list = field(default_factory=list)      # windows with sharp edges
+    resolved: list = field(default_factory=list)     # windows with edges as soft as the data's
+    #                                                  resolution: the table the report leads with
+    resolution: object = None                        # what the data resolve: a
+    #                                                  poleflow.resolution.Resolution (None without
+    #                                                  the resolved table).  Its `weights_of_density`
+    #                                                  gives the weight of any other spectrum -- a
+    #                                                  theory curve, another method's answer -- in
+    #                                                  the same windows.
     warnings: list = field(default_factory=list)
     prior: str = ""
     diagnostics: dict = field(default_factory=dict)
@@ -313,18 +391,49 @@ class PosteriorReport:
         ]
         lev = self.diagnostics.get("band_levels") or {}
         if self.diagnostics.get("band_calibrated"):
-            lines.append(f"  intervals: window weights calibrated on held-out draws of that prior (the 90% "
-                         f"interval is the central {lev.get(0.9, 0.9):.0%} of the samples); the A(omega) "
-                         "band is plain sample quantiles")
+            how = (f"  intervals: sharp-window weights calibrated on held-out draws of that prior (the "
+                   f"90% interval is the central {lev.get(0.9, 0.9):.0%} of the samples); the A(omega) "
+                   "band is plain sample quantiles")
         elif self.diagnostics.get("band_table_withheld"):
-            lines.append("  intervals: plain sample quantiles; the checkpoint's band table is not applied "
-                         + ("to a spectrum stated to be discrete" if self.diagnostics.get("discrete_reading")
-                            else "when the data favour narrow lines")
-                         + " (it was calibrated on spectra without them)")
+            how = ("  intervals: plain sample quantiles; the checkpoint's band table is not applied "
+                   + ("to a spectrum stated to be discrete" if self.diagnostics.get("discrete_reading")
+                      else "when the data favour narrow features")
+                   + " (it was calibrated on spectra without them)")
         else:
-            lines.append("  intervals: plain sample quantiles, not calibrated (measured conservative: a "
-                         "90% window interval holds the truth about 93-96% of the time)")
+            how = ("  intervals: plain sample quantiles, not calibrated (measured conservative: a "
+                   "90% window interval holds the truth about 93-96% of the time)")
+        if not self.resolved:
+            lines.append(how)
+        if self.resolved:
+            r = self.resolution.describe()
+            lines.append(f"  resolution: the data hold {r['degrees_of_freedom']:.0f} independent numbers about "
+                         f"the spectrum. They resolve {r['width_at_zero']:.2g} in frequency at omega = 0 "
+                         f"({r['width_at_zero_over_pi_T']:.2f} pi/beta) and "
+                         f"{r['relative_width_away_from_zero']:.0%} of |omega| away from it.")
+            lines.append("  weight per window, edges as soft as that resolution (the +- after an edge is its "
+                         "width):")
+            lines.append("    window" + " " * 30 + "allowed by the data alone  |  posterior 5-95%")
+            for w in self.resolved:
+                lo, hi = w["window"]
+                s_lo, s_hi = w["edge_widths"]
+                edge = lambda e, sd: f"{e:g} ± {sd:.2g}"
+                name = (f"below {edge(hi, s_hi)}" if math.isinf(lo) else
+                        f"above {edge(lo, s_lo)}" if math.isinf(hi) else
+                        f"{edge(lo, s_lo)} to {edge(hi, s_hi)}")
+                lines.append(f"    {name:36s}"
+                             + (f"{w['lo']:.3f}-{w['hi']:.3f}" if w["lo"] == w["lo"] else "not computed")
+                             + f"              |  {w['q05']:.3f}-{w['q95']:.3f}")
+            lines.append("    the first range holds for any non-negative spectrum that fits the data; the "
+                         "second adds the prior"
+                         + (" (calibrated on held-out draws of it)"
+                            if self.diagnostics.get("resolved_band_calibrated") else
+                            f" ({RESOLVED_INTERVALS_NOTE})"))
         if self.windows:
+            if self.resolved:
+                lines.append("  weight per window with sharp edges. The data do not fix on which side of a "
+                             "sharp edge weight near it sits: these intervals rest on the prior, and are too "
+                             "narrow for a spectrum with more structure than it holds (many close lines).")
+                lines.append(how)
             if self.diagnostics.get("discrete_reading"):
                 lines.append("  the spectrum was stated to be discrete: "
                              + (f"{self.diagnostics.get('weight_on_lines', 0.0):.0%} of the weight is on "
@@ -338,7 +447,7 @@ class PosteriorReport:
             elif self.diagnostics.get("line_shape_readings"):
                 lines.append("  the window intervals span both readings of the narrow poles: as fitted, "
                              "and as sharp lines")
-            lines.append("  weight per window: posterior 5-95%  |  allowed by the data alone  "
+            lines.append("    window          posterior 5-95%  |  allowed by the data alone  "
                          "|  share of the bracket")
             for w in self.windows:
                 lo, hi = w["window"]
@@ -348,8 +457,8 @@ class PosteriorReport:
                                 else "not computed"))
             sh = [w["share"] for w in self.windows if w["share"] == w["share"]]
             if sh:
-                lines.append(f"  the posterior spans a median {np.median(sh):.0%} of what the data alone "
-                             "allow per window; the rest of the localisation is the prior's")
+                lines.append(f"    the posterior spans a median {np.median(sh):.0%} of what the data alone "
+                             "allow per sharp window; the rest of the localisation is the prior's")
         for msg in self.warnings:
             lines.append(f"  WARNING  : {msg}")
         if not self.warnings:
@@ -365,15 +474,63 @@ class PosteriorReport:
         cells = np.histogram(w, bins=edges, weights=np.asarray(self.band.get("lines", np.zeros_like(w))))[0]
         return 0.5 * (edges[1:] + edges[:-1]), cells
 
+    def resolved_band(self, omega=None, cells: float | None = None) -> dict | None:
+        r"""A(omega) with every sample smoothed over ``cells`` resolvable cells of the data.
+
+        The samples draw features more sharply than the data fix them, and at slightly
+        different places, so their mean is jagged where the data resolve nothing.  Here the
+        cumulative weight of each sample, known in closed form, is smoothed with a Gaussian
+        in the coordinate that counts resolvable cells (:mod:`poleflow.resolution`) and
+        differentiated.  Zero-width lines are included, each as a peak ``cells`` wide.
+
+        With ``cells`` = 1 (the default: the width of the edges of the resolution-matched
+        windows) the area under a curve between two frequencies is the weight of the sample
+        in the resolution-matched window between them, the quantity the first table of the
+        report states.  A peak narrower than the resolution is then drawn skewed: the cells
+        are narrower towards omega = 0, so its maximum sits below its position, by a factor
+        exp(-c^2) where the cells are c times |omega| wide (0.77 at c = 0.5), while half of
+        its weight stays on either side of the position.  Read positions from a curve with
+        a small ``cells``; :meth:`plot` draws 0.25.
+
+        Returns ``{"mean", "q05", "q95"}`` on ``omega`` (default: the grid of the report), the
+        mean and the plain 5% and 95% quantiles of the smoothed samples at each frequency, or
+        ``None`` for a report without a resolution.
+        """
+        if self.resolution is None:
+            return None
+        from scipy.ndimage import gaussian_filter1d
+
+        from .physics.poles import cumulative_from_poles
+
+        res = self.resolution
+        s = float(res.edge_cells if cells is None else cells)
+        w = np.asarray(self.omega if omega is None else omega, float)
+        u = res.coordinate(w)
+        du = s / 20.0
+        ug = np.arange(float(u.min()) - 8.0 * s, float(u.max()) + 8.0 * s + du, du)
+        grid = torch.as_tensor(res.frequency(ug))
+        eps, gamma, a, b = (getattr(self.poles, k).double() for k in ("eps", "gamma", "a", "b"))
+        slope = np.gradient(u, w) if w.size > 1 else np.ones_like(w)      # cells per unit frequency
+        dens = np.empty((eps.shape[0], w.size))
+        for i in range(0, eps.shape[0], 32):                               # bounded memory
+            sl = slice(i, i + 32)
+            C = cumulative_from_poles(eps[sl], gamma[sl], a[sl], b[sl], grid).numpy()
+            C = gaussian_filter1d(C, s / du, axis=-1, mode="nearest")
+            dC = np.gradient(C, du, axis=-1)
+            dens[sl] = np.stack([np.interp(u, ug, row) for row in dC]) * slope
+        q05, q95 = np.quantile(dens, [0.05, 0.95], axis=0)
+        return {"mean": dens.mean(0), "q05": q05, "q95": q95}
+
     def save(self, path) -> None:
         """Write the report to ``path`` (.npz) and ``path + ".json"``.
 
+        The .json holds the resolution of the data, the window tables (``resolved_windows``:
+        edges as soft as the resolution; ``windows``: sharp edges), the warnings, the
+        diagnostics and the text of :meth:`summary`.
         The .npz holds the frequency grid, the pointwise band (``A_lines``:
         the weight of the zero-width lines per grid node), the accepted
         pole sets (one row per sample, physical units; a half-width of zero
-        marks a zero-width line) and their misfits; the
-        .json holds the window table, the warnings, the diagnostics and the
-        text of :meth:`summary`.
+        marks a zero-width line) and their misfits.
         """
         import json
 
@@ -386,7 +543,9 @@ class PosteriorReport:
         with open(str(path) + ".json", "w") as fh:
             json.dump({"n_samples": self.n_samples, "n_accepted": self.n_accepted,
                        "chi2_over_target_median": float(np.median(self.chi2) / self.chi2_target),
-                       "prior": self.prior, "warnings": self.warnings, "windows": self.windows,
+                       "prior": self.prior, "warnings": self.warnings,
+                       "resolution": self.resolution.describe() if self.resolution is not None else None,
+                       "resolved_windows": self.resolved, "windows": self.windows,
                        "diagnostics": {k: v for k, v in self.diagnostics.items() if isinstance(v, plain)},
                        "summary": self.summary()}, fh, indent=1, default=float)
 
@@ -406,8 +565,15 @@ class PosteriorReport:
                                    abs(w[min(np.searchsorted(c, 0.995), len(w) - 1)]), 1e-6)
         m = np.abs(w) <= omega_max
         st = slice(None, None, max(1, int(m.sum() // 3000)))
-        f, (a0, a1, a2) = plt.subplots(1, 3, figsize=(17, 4.6), constrained_layout=True,
-                                       gridspec_kw={"width_ratios": [1.6, 0.8, 1.3]})
+        if self.resolved:
+            f = plt.figure(figsize=(15.5, 8.6), constrained_layout=True)
+            gs = f.add_gridspec(2, 6)
+            a0, a1 = f.add_subplot(gs[0, :4]), f.add_subplot(gs[0, 4:])
+            a3, a2 = f.add_subplot(gs[1, :3]), f.add_subplot(gs[1, 3:])
+        else:
+            f, (a0, a1, a2) = plt.subplots(1, 3, figsize=(17, 4.6), constrained_layout=True,
+                                           gridspec_kw={"width_ratios": [1.6, 0.8, 1.3]})
+            a3 = None
         if has_lines:
             # zero-width lines have no height: the band is that of the rest of the spectrum, and
             # the lines are drawn as the mean weight they put in each of 240 cells (right-hand axis)
@@ -415,44 +581,92 @@ class PosteriorReport:
             ar = a0.twinx()
             on = cells > 1e-4 * max(float(cells.max()), 1e-300)
             ar.vlines(centres[on], 0.0, cells[on], color=ink, lw=1.6)
-            ar.set_ylim(0.0, 1.15 * max(float(cells.max()), 1e-6))
             ar.set_ylabel("weight of the zero-width lines, per cell")
             ar.spines["top"].set_visible(False)
-            a0.plot([], [], color=ink, lw=1.6, label="zero-width lines (right axis)")
-        a0.fill_between(w[m][st], b["q05"][m][st], b["q95"][m][st], color=blue, alpha=0.25, lw=0,
-                        label="90% band (plain sample quantiles)" + (" of the rest" if has_lines else ""))
-        a0.plot(w[m][st], b["q50"][m][st], color=blue, lw=1.5, label="median")
-        top = max(float(b["q95"][m].max()), 1e-6)
-        a0.set_ylim(-0.03 * top, 1.15 * top)
+            a0.plot([], [], color=ink, lw=1.6, label="zero-width lines (right axis)"
+                    + (", also in the curve" if self.resolution is not None else ""))
+        # the mean of the samples: it carries the whole spectral weight.  The median at each
+        # frequency does not where the samples put a narrow peak at slightly different places
+        # (0.42 of the weight on the Hubbard dimer at beta = 8).
+        smooth = self.resolved_band(cells=FIGURE_CELLS)
+        if smooth is None:
+            mean = np.asarray(b["mean"], float)
+            if has_lines:                          # the lines are drawn on their own axis
+                cell = np.gradient(w) if w.size > 1 else np.ones_like(w)
+                cell[[0, -1]] *= 0.5 if w.size > 1 else 1.0
+                mean = mean - np.asarray(b["lines"], float) / cell
+            a0.fill_between(w[m][st], b["q05"][m][st], b["q95"][m][st], color=blue, alpha=0.25, lw=0,
+                            label="90% band (plain sample quantiles)" + (" of the rest" if has_lines else ""))
+            a0.plot(w[m][st], mean[m][st], color=blue, lw=1.5,
+                    label="mean of the samples" + (", without the lines" if has_lines else ""))
+            top = max(float(b["q95"][m].max()), float(mean[m].max()), 1e-6)
+            a0.set_ylim(-0.03 * top, 1.15 * top)
+        else:
+            # The samples put narrow features at slightly different places, so their mean is
+            # jagged on a scale far below what the data resolve.  Each sample is smoothed over a
+            # quarter of a resolvable cell first: that removes the jaggedness and moves no peak
+            # (smoothing over a whole cell would draw narrow peaks skewed towards omega = 0, see
+            # `resolved_band`).  What a whole cell is, is drawn as bars under the axis.
+            a0.fill_between(w[m][st], smooth["q05"][m][st], smooth["q95"][m][st], color=blue, alpha=0.25,
+                            lw=0, label="90% band (plain sample quantiles)")
+            a0.plot(w[m][st], smooth["mean"][m][st], color=blue, lw=1.5,
+                    label="mean of the samples, each smoothed over a quarter of what the data resolve")
+            top = max(float(smooth["q95"][m].max()), float(smooth["mean"][m].max()), 1e-6)
+            res = self.resolution
+            at = np.linspace(-0.8 * omega_max, 0.8 * omega_max, 5)
+            half = 0.5 * res.edge_cells
+            lo_b, hi_b = res.frequency(res.coordinate(at) - half), res.frequency(res.coordinate(at) + half)
+            a0.hlines(np.full(at.size, -0.07 * top), lo_b, hi_b, color=ink, lw=1.3)
+            a0.plot(np.concatenate([lo_b, hi_b]), np.full(2 * at.size, -0.07 * top), ls="", marker="|",
+                    ms=6, color=ink)
+            a0.plot([], [], color=ink, lw=1.3, marker="|", ms=6,
+                    label="width the data resolve at that frequency")
+            a0.set_ylim(-0.12 * top, 1.38 * top)                  # room for the legend above the curve
+        if has_lines:                              # the two axes share their zero
+            lo_y, hi_y = a0.get_ylim()
+            k = max(float(cells.max()), 1e-6) / top
+            ar.set_ylim(lo_y * k, hi_y * k)
         a0.set_xlabel(r"$\omega$")
         a0.set_ylabel(r"$A(\omega)$")
-        a0.set_title(f"spectrum; {self.n_accepted} of {self.n_samples} samples fit the data", fontsize=9.5)
+        a0.set_title("spectrum; NO sample fits the data, this is the unfitted ensemble"
+                     if self.diagnostics.get("no_sample_fits") else
+                     f"spectrum; {self.n_accepted} of {self.n_samples} samples fit the data", fontsize=9.5)
         a0.legend(fontsize=8, frameon=False, loc="upper left")
         r = self.chi2 / self.chi2_target
         a1.hist(r, bins=np.linspace(min(0.6, r.min()), max(1.6, r.max()), 28), color=blue, alpha=0.75)
         a1.axvline(1.0, color=ink, lw=1.2)
-        a1.set_xlabel(r"$\chi^2$ / value a perfect fit scores")
+        a1.set_xlabel(r"$\chi^2$ / value the exact $G(\tau)$ would score")
         a1.set_ylabel("accepted samples")
-        a1.set_title(f"misfit of each sample (median {np.median(r):.2f}); line = perfect fit", fontsize=9.5)
-        y = np.arange(len(self.windows))[::-1]
-        for yy, row in zip(y, self.windows):
-            if row["lo"] == row["lo"]:
-                a2.plot([row["lo"], row["hi"]], [yy, yy], color=pale, lw=9, solid_capstyle="butt")
-            a2.plot([row["q05"], row["q95"]], [yy, yy], color=blue, lw=9, alpha=0.45, solid_capstyle="butt")
-            a2.plot([row["q25"], row["q75"]], [yy, yy], color=blue, lw=9, solid_capstyle="butt")
-        a2.set_yticks(y, [f"[{lo:g}, {hi:g})".replace("inf", "∞") for lo, hi in
-                          (row["window"] for row in self.windows)], fontsize=8.5)
-        a2.set_xlabel("spectral weight in the frequency window")
-        a2.plot([], [], color=pale, lw=7, label="allowed by the data alone")
-        a2.plot([], [], color=blue, lw=7, alpha=0.45, label="posterior 90% interval")
-        a2.plot([], [], color=blue, lw=7, label="posterior 50% interval")
-        a2.legend(fontsize=8, frameon=False, loc="best")
+        a1.set_title(f"misfit of each sample (median {np.median(r):.2f}); line = the exact G", fontsize=9.5)
+        def table(ax, rows, names):
+            y = np.arange(len(rows))[::-1]
+            for yy, row in zip(y, rows):
+                if row["lo"] == row["lo"]:
+                    ax.plot([row["lo"], row["hi"]], [yy, yy], color=pale, lw=9, solid_capstyle="butt")
+                ax.plot([row["q05"], row["q95"]], [yy, yy], color=blue, lw=9, alpha=0.45, solid_capstyle="butt")
+                ax.plot([row["q25"], row["q75"]], [yy, yy], color=blue, lw=9, solid_capstyle="butt")
+            ax.set_yticks(y, names, fontsize=8.5)
+            ax.set_xlabel("spectral weight in the frequency window")
+            ax.plot([], [], color=pale, lw=7, label="allowed by the data alone")
+            ax.plot([], [], color=blue, lw=7, alpha=0.45, label="posterior 90% interval")
+            ax.plot([], [], color=blue, lw=7, label="posterior 50% interval")
+            ax.legend(fontsize=8, frameon=False, loc="best")
+
+        table(a2, self.windows, [f"[{lo:g}, {hi:g})".replace("inf", "∞") for lo, hi in
+                                 (row["window"] for row in self.windows)])
         d = self.diagnostics
         kind = ("calibrated intervals" if d.get("band_calibrated") else
                 "zero-width lines fitted" if d.get("line_fit") else
                 "both readings of the narrow lines" if d.get("line_shape_readings") else "plain sample quantiles")
-        a2.set_title(f"weight per window ({kind})", fontsize=9.5)
-        for ax in (a0, a1, a2):
+        a2.set_title(f"weight per window with sharp edges ({kind})"
+                     + ("; these rest on the prior" if self.resolved else ""), fontsize=9.5)
+        if a3 is not None:
+            table(a3, self.resolved, [_window_name(*row["window"]) for row in self.resolved])
+            r = self.resolution.describe()
+            a3.set_title("weight per window, edges as soft as the data resolve "
+                         f"({r['width_at_zero']:.2g} at 0, {r['relative_width_away_from_zero']:.0%} of "
+                         r"$|\omega|$ away from it)", fontsize=9.5)
+        for ax in (a0, a1, a2) + ((a3,) if a3 is not None else ()):
             ax.grid(color="#e4e3df", lw=0.6)
             ax.set_axisbelow(True)
             for side in ("top", "right"):
@@ -472,7 +686,9 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                        max_births: int = 2, sigma_floor: float | None = None,
                        count_model=None, count_floor: float = 0.02,
                        band_calibration="auto", floor_factor="auto",
-                       discrete: bool = False) -> PosteriorReport:
+                       discrete: bool = False, resolved: bool = True, edges=None,
+                       chi2_spread: float | None = None, box_sigma: float | None = None,
+                       notes=()) -> PosteriorReport:
     r"""Posterior over spectra for one dataset, with its evidence and warnings.
 
     Parameters
@@ -495,11 +711,23 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         cells drop exactly pinned slices); default: the full grid.
     chi2_target
         The per-point :math:`\chi^2` a perfect fit scores under this whitener
-        (1 for synthetic data; :meth:`MeasuredGreens.covariance` reports it
-        for real cells).
+        (1 for synthetic data; :meth:`MeasuredGreens.calibration` measures it
+        for bins).
     accept_sigma
         A sample is accepted when its misfit is within this many standard
-        deviations (:math:`\sqrt{2/L}` per point) of the target.
+        deviations (:math:`\sqrt{2/L}` per point, or ``chi2_spread``) of the
+        target.
+    chi2_spread, box_sigma
+        For a covariance estimated from bins
+        (:meth:`MeasuredGreens.calibration`): the relative standard deviation
+        of the per-point :math:`\chi^2` of the exact :math:`G`, and the
+        half-width of the box of :func:`prior_free_bounds`.  Default: the
+        values for a known covariance, :math:`\sqrt{2/L}` and
+        :func:`box_half_width`.  With few bins per time slice those reject
+        the exact :math:`G` itself (TRAINING.md (xlv)).
+    notes
+        Sentences about the input to print among the warnings
+        (:func:`continue_measured` says there which time slices it left out).
     lam
         How firmly each sample is held at the flow's own proposal while it is
         fitted to the data (weight of :math:`\tfrac12\lambda\|u-u_k\|^2` in
@@ -600,6 +828,18 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         the 50% interval is conservative.  On a continuous spectrum the
         statement is wrong and costs intervals ten times wider than
         needed.  The band of :math:`A(\omega)` is not changed.
+    resolved, edges
+        ``resolved`` (default) adds the table the report leads with: the
+        weight in windows whose edges are as soft as the resolution of
+        these data (:mod:`poleflow.resolution`), with the range the data
+        alone allow and the posterior interval.  ``edges`` are the edge
+        frequencies of those windows, ascending; by default they are placed
+        so that every window holds :data:`poleflow.resolution.CELLS_PER_WINDOW`
+        resolvable cells.  The weight of such a window does not depend on
+        which side of an edge a line falls, so the table needs no statement
+        about lines: measured (TRAINING.md (xxxix)) its intervals hold on
+        bands of 4 to 512 lines as they do on continuous spectra, where the
+        intervals of the sharp windows hold 0.35 / 0.75.
     max_births
         A sample that cannot reach the data is given up to this many extra
         poles, one at a time, each placed where a sample that does fit has
@@ -609,6 +849,9 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     """
     from .models.flow import LoweredFloor, add_pole, refine_samples
 
+    if resolved and edges is not None:              # before the fit, not after it
+        from .resolution import check_edges
+        edges = check_edges(edges)
     g = generator or torch.Generator().manual_seed(0)
     G = torch.as_tensor(G, dtype=torch.float32).reshape(1, -1)
     x = torch.as_tensor(x, dtype=torch.float32).reshape(-1)
@@ -634,7 +877,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                                  inv_sqrt_R=W, x_fit=xf, G_fit=Gf, sigma_fit=sf)
     raw = flow.coords.decode(z, norm=norm, nu_max=flow.nu_max(beta))
     c_raw = chi2_with(fwd0, raw)
-    band_edge = chi2_target * (1.0 + accept_sigma * math.sqrt(2.0 / L))
+    spread = math.sqrt(2.0 / L) if chi2_spread is None else float(chi2_spread)
+    band_edge = chi2_target * (1.0 + accept_sigma * spread)
     # each sample's own redraw of the data: a bootstrap of the bins when there are bins,
     # a draw from the noise model otherwise
     if bins is not None:
@@ -645,7 +889,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         xi = torch.randn(S, L, generator=g)
         target = Gf + sf * (xi @ torch.linalg.inv(W).T)
     # a raw sample that already fits the measured data is a posterior draw as it stands
-    fits_raw = c_raw <= chi2_target * (1.0 + 2.0 * math.sqrt(2.0 / L))
+    fits_raw = c_raw <= chi2_target * (1.0 + 2.0 * spread)
 
     def fit(model, z_start, lines=None):
         """The fit stage in the coordinates of ``model``: the flow, or a LoweredFloor on it.
@@ -807,6 +1051,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                         "checkpoint can represent, or their error bars are too small (see any "
                         "warning about the bins below).")
         acc = torch.ones_like(acc)
+    warnings.extend(str(v) for v in notes)
     if bins is not None:
         from .data.real import bin_statistics
         bin_stats = bin_statistics(bins)
@@ -815,13 +1060,18 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                 f"the bins are far from Gaussian: at {bin_stats['heavy_share']:.0%} of the time slices "
                 f"a few bins carry the variance (a single bin up to "
                 f"{bin_stats['largest_bin_share']:.0%} of it). Error bars taken from such bins are "
-                "unreliable and tend to be too small, and so are the intervals below. On DQMC runs "
-                "like this the stated 90% intervals held the exact weight 0.6 to 0.7 of the time "
-                f"from 25 to 200 bins. This run has {bin_stats['n_bins']}; more bins, or longer "
-                "ones, are the remedy.")
+                "unreliable and tend to be too small, and so are the intervals of this report. On DQMC "
+                "runs like this, continued from 25 to 200 bins, the stated 90% intervals held the exact "
+                "weight 0.59 to 0.98 of the time in the first table and 0.55 to 0.95 with sharp edges; "
+                "the range from the data alone held it in every window. "
+                f"This run has {bin_stats['n_bins']}; more bins, or longer ones, are the remedy.")
         elif bin_stats["n_bins"] < 16:
             warnings.append(f"{bin_stats['n_bins']} bins are too few to check whether the bins are near "
-                            "enough to Gaussian for their error bars to hold (16 are needed).")
+                            "enough to Gaussian for their error bars to hold (16 are needed)."
+                            + (" With fewer than 8 the misfit a sample may have is set loosely: samples "
+                               "that fit several times worse than the exact G(tau) are accepted, and "
+                               "the intervals are wider than more bins would give."
+                               if bin_stats["n_bins"] < 8 else ""))
     else:
         bin_stats = None
     frac = float(acc.float().mean())
@@ -853,9 +1103,28 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     is_line = sel.gamma == 0
     on_lines = float(((sel.a.double() * is_line).sum(-1) / sel.a.double().sum(-1).clamp_min(1e-300)).median())
     at_floor = weight_at_width_floor(torch.where(is_line, torch.zeros_like(sel.a), sel.a), sel.gamma, gmin_fit)
-    narrower = ("the data favour lines narrower than the model can draw. Positions and weights of "
-                "those lines are usable; their widths and tails are the model's, and a method "
-                "without a width floor (MaxEnt) may be sharper here.")
+    # what the data resolve (poleflow.resolution): the windows the report leads with, and the
+    # scale against which a feature at the model's minimum width is read
+    reso = None
+    if resolved:
+        from .resolution import data_resolution
+
+        reso = data_resolution(xf, beta, sf[0], W, norm=float(G[0, 0] + G[0, -1]))
+    pinned_w = torch.where(sel.gamma <= FLOOR_WITHIN * gmin_trained, sel.a, torch.zeros_like(sel.a)).double()
+    where = ""
+    if reso is not None and float(pinned_w.sum()) > 0:
+        pos = (sel.eps.double().abs() / float(beta)).flatten().numpy()
+        order = np.argsort(pos)
+        cw = np.cumsum(pinned_w.flatten().numpy()[order])
+        e0 = float(pos[order][np.searchsorted(cw, 0.5 * cw[-1])])
+        where = (f" Half of that weight is within |omega| = {e0:.2g}, where the data resolve "
+                 f"{float(reso.width(e0)):.2g}.")
+    undetermined = ("a line, a narrow Gaussian and a narrow peak with Lorentzian tails fit these data "
+                    "alike")
+    narrower = ("a feature narrower than the model draws, or narrower than the data resolve at its "
+                "frequency, is drawn that way. Its position and weight are usable; its width and shape "
+                f"are not determined by the data ({undetermined}), and MaxEnt would draw it broader."
+                + where)
     if factor != 1.0:
         a64 = sel.a.double()
         floor_diag["weight_below_trained_width_floor"] = float(
@@ -884,9 +1153,9 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
             warnings.append(f"{floor_diag['weight_at_trained_width_floor']:.0%} of the spectral weight sat "
                             f"on poles at the model's minimum width, so the samples were fitted again "
                             f"with that minimum divided by {factor:g} ({gmin_fit / float(beta):.3g} at "
-                            "this beta). The flow was trained on nothing that narrow: those lines are "
+                            "this beta). The flow was trained on nothing that narrow: those features are "
                             "placed by the fit to the data, not by the learned prior, and their shape "
-                            "is not determined.")
+                            f"is not determined: {undetermined}." + where)
         if at_floor >= FLOOR_TRIGGER:
             warnings.append(f"{at_floor:.0%} of the spectral weight still sits at the lowered minimum "
                             f"width ({gmin_fit / float(beta):.3g} at this beta): " + narrower)
@@ -900,6 +1169,12 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     narrow_share = weight_at_width_floor(sel.a, sel.gamma, gmin_trained)
     line_shape = (narrow_share >= FLOOR_TRIGGER
                   or floor_diag.get("weight_at_trained_width_floor", 0.0) >= FLOOR_TRIGGER)
+    if line_shape and not discrete:
+        warnings.append("if this system is an atom, a molecule or a finite cluster, its spectrum is a set of "
+                        "lines: state it (--discrete on the command line, discrete=True in Python). The "
+                        "intervals are then taken over lines. On exactly diagonalised line spectra the 90% "
+                        "intervals with sharp edges then held the exact weight 0.92 to 0.98 of the time, "
+                        "against 0.67 to 0.92 without the statement.")
     recipe = getattr(flow, "meta", {}).get("recipe", {}) or {}
     if rel_stat < 1e-4 and not sigma_floor:
         warnings.append(f"statistical error bars are {rel_stat:.0e} relative. Systematic errors "
@@ -936,13 +1211,17 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
              else band_calibration)
     # the table is fitted and tested on draws of the prior, where the samples are over-dispersed;
     # on line spectra they are not (TRAINING.md (xxii)), so it is withheld when lines are flagged
+    table_all = table
     withheld = bool(table) and (factor != 1.0 or line_shape or bool(discrete))
     if withheld:
         table = None
     lev = band_levels(table, rel_stat, float(beta))
     n_sel = int(sel.a.shape[0])
-    if lev[0.9] * (n_sel + 1) > n_sel - 1:
-        warnings.append(f"only {n_sel} samples to form the intervals from: the 90% window intervals "
+    lev_first = (band_levels(table_all.get("resolved") if isinstance(table_all, dict) else None,
+                             rel_stat, float(beta))[0.9] if resolved else 0.0)
+    if max(lev[0.9], lev_first) * (n_sel + 1) > n_sel - 1:
+        which = "window intervals" if lev[0.9] * (n_sel + 1) > n_sel - 1 else "intervals of the first table"
+        warnings.append(f"only {n_sel} samples to form the intervals from: the 90% {which} "
                         "are the range of the samples and hold less than that. Draw more samples.")
     q = np.quantile(A, [0.05, 0.16, 0.25, 0.5, 0.75, 0.84, 0.95], axis=0)
     cell = np.gradient(omega) if omega.size > 1 else np.ones_like(omega)
@@ -951,6 +1230,59 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                 lines=A_lines * cell)
 
     win = []
+    problem = (_DataAlone(Gf[0], xf, beta, sf[0], W, box_sigma=box_sigma, norm=float(G[0, 0] + G[0, -1]))
+               if bounds and (windows or resolved) else None)
+    # samples made of lines can agree on a window's weight exactly (no line in it: zero), but
+    # weight below the error bar of the data is invisible to them: no interval is narrower
+    pad = rel_stat if bool(is_line.any()) else 0.0
+
+    def close(row, bnd, name):
+        """Cut a stated interval to the possible range and set it beside what the data alone allow.
+
+        A weight is not negative, and it is not outside what the data alone allow.  The samples
+        can say otherwise: a pole with an asymmetric residue dips below zero in its tail, and
+        the sharp-line readings were not fitted.  The exact weight is in that range (in every
+        one of 1539 sharp windows judged), so the cut cannot remove it."""
+        if pad:
+            row.update(q05=row["q05"] - pad, q95=row["q95"] + pad, q25=row["q25"] - pad,
+                       q75=row["q75"] + pad)
+        cut_lo, cut_hi, outside = 0.0, float("inf"), False
+        if bnd is not None and bnd["feasible"]:
+            # a posterior interval that leaves the bracket altogether contradicts the data
+            # (a weight the samples put below zero, by the tails of asymmetric poles, reads as zero;
+            # the range itself is good to RANGE_TOLERANCE)
+            outside = (max(row["q95"], 0.0) < bnd["lo"] - RANGE_TOLERANCE
+                       or row["q05"] > bnd["hi"] + RANGE_TOLERANCE)
+            cut_lo, cut_hi = max(bnd["lo"], 0.0), bnd["hi"]
+        if outside:
+            cut_lo, cut_hi = 0.0, float("inf")
+        row.update({k: float(min(max(row[k], cut_lo), cut_hi)) for k in ("q05", "q25", "q75", "q95")})
+        if "mean" in row:                       # the mean of the samples, read the same way: not below zero
+            row["mean"] = float(max(row["mean"], 0.0))
+        if bnd is not None and bnd["feasible"]:
+            width = max(bnd["hi"] - bnd["lo"], 1e-12)
+            row.update(lo=bnd["lo"], hi=bnd["hi"],
+                       share=float((row["q95"] - row["q05"]) / width))
+            if outside:
+                warnings.append(f"the posterior weight in {name} lies outside "
+                                "what the data allow; do not use this window.")
+        else:
+            row.update(lo=float("nan"), hi=float("nan"), share=float("nan"))
+        return row
+
+    def unsolved_warnings(bnds, n_rows, what):
+        unsolved = sum(b is not None and not b["feasible"] for b in bnds)
+        none = sum(b is not None and b.get("no_spectrum", False) for b in bnds)
+        if none:
+            warnings.append(f"no non-negative spectrum fits these data within {problem.box_sigma:.2g} error bars "
+                            f"({none} of {n_rows} {what}): the error bars are too small for the "
+                            "data (few bins, or bins far from Gaussian), or this is not a fermionic "
+                            "single-particle G. The intervals of this report rest on those error bars.")
+        if unsolved - none > 0:
+            warnings.append(f"the range the data alone allow could not be computed for {unsolved - none} "
+                            f"of {n_rows} {what} (the linear program did not finish); "
+                            "the posterior intervals of those windows are not checked against it.")
+
     if windows:
         # exact window weights of each sample from the pole CDF
         eps, gam, a, b = (getattr(p64, k) for k in ("eps", "gamma", "a", "b"))
@@ -993,12 +1325,9 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                 return (a * (w * beta > pos).to(a.dtype) - b * disp / (2.0 * math.pi)).sum(-1)
 
         tot = a.sum(-1)
-        # samples made of lines can agree on a window's weight exactly (no line in it: zero), but
-        # weight below the error bar of the data is invisible to them: no interval is narrower
-        pad = rel_stat if bool(is_line.any()) else 0.0
-        pf = (prior_free_bounds(Gf[0], xf, beta, sf[0], W, windows,
-                                norm=float(G[0, 0] + G[0, -1]))
-              if bounds else [None] * len(windows))
+        pf = ([{"window": (float(lo_w), float(hi_w)),
+                **problem.range((problem.om >= lo_w) & (problem.om < hi_w))} for lo_w, hi_w in windows]
+              if problem is not None else [None] * len(windows))
         for (lo_w, hi_w), bnd in zip(windows, pf):
             wgt = weights(p64, lo_w, hi_w)
             (q05, q95), (q25, q75) = central_interval(wgt, lev[0.9]), central_interval(wgt, lev[0.5])
@@ -1021,43 +1350,30 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                     d05, d25, d75, d95 = (min(max(v, bnd["lo"]), bnd["hi"]) for v in (d05, d25, d75, d95))
                 row.update(as_fitted=(q05, q95), discrete_lines=(d05, d95), q05=min(row["q05"], d05),
                            q95=max(row["q95"], d95), q25=min(row["q25"], d25), q75=max(row["q75"], d75))
-            if pad:
-                row.update(q05=row["q05"] - pad, q95=row["q95"] + pad, q25=row["q25"] - pad,
-                           q75=row["q75"] + pad)
-            # A weight is not negative, and it is not outside what the data alone allow.  The
-            # samples can say otherwise: a pole with an asymmetric residue dips below zero in its
-            # tail, and the sharp-line readings were not fitted.  The stated interval is cut to
-            # the possible range; the exact weight is in that range (in every one of 1539 windows
-            # judged), so the cut cannot remove it.
-            cut_lo, cut_hi, outside = 0.0, float("inf"), False
-            if bnd is not None and bnd["feasible"]:
-                # a posterior interval that leaves the bracket altogether contradicts the data
-                outside = row["q95"] < bnd["lo"] - 1e-6 or row["q05"] > bnd["hi"] + 1e-6
-                cut_lo, cut_hi = max(bnd["lo"], 0.0), bnd["hi"]
-            if not outside:
-                row.update({k: float(min(max(row[k], cut_lo), cut_hi))
-                            for k in ("q05", "q25", "q75", "q95")})
-            if bnd is not None and bnd["feasible"]:
-                width = max(bnd["hi"] - bnd["lo"], 1e-12)
-                row.update(lo=bnd["lo"], hi=bnd["hi"],
-                           share=float((row["q95"] - row["q05"]) / width))
-                if outside:
-                    warnings.append(f"the posterior weight in [{lo_w:g}, {hi_w:g}) lies outside "
-                                    "what the data allow; do not use this window.")
-            else:
-                row.update(lo=float("nan"), hi=float("nan"), share=float("nan"))
-            win.append(row)
-        unsolved = sum(b is not None and not b["feasible"] for b in pf)
-        none = sum(b is not None and b.get("no_spectrum", False) for b in pf)
-        if none:
-            warnings.append(f"no non-negative spectrum fits these data within {BOX_SIGMA:g} error bars "
-                            f"({none} of {len(win)} windows): the error bars are too small for the "
-                            "data (few bins, or bins far from Gaussian), or this is not a fermionic "
-                            "single-particle G. The intervals below rest on those error bars.")
-        if unsolved - none > 0:
-            warnings.append(f"the range the data alone allow could not be computed for {unsolved - none} "
-                            f"of {len(win)} windows (the linear program did not finish); "
-                            "the posterior intervals of those windows are not checked against it.")
+            win.append(close(row, bnd, f"[{lo_w:g}, {hi_w:g})"))
+        unsolved_warnings(pf, len(win), "windows with sharp edges")
+
+    # windows whose edges are as soft as the resolution of these data: their weights do not
+    # depend on which side of an edge a line falls, so the data alone fix them for any spectrum
+    res_rows, lev_r, rtable = [], None, None
+    if resolved:
+        rwin = reso.windows(edges)
+        wr = reso.weights_of_poles(p64.eps / beta, p64.gamma / beta, p64.a, p64.b, rwin)
+        rtable = (table_all or {}).get("resolved") if isinstance(table_all, dict) else None
+        lev_r = band_levels(rtable, rel_stat, float(beta))
+        inner = [hi for _, hi in rwin[:-1]]
+        wid = dict(zip(inner, (float(v) for v in reso.width(inner))))
+        bnds = []
+        for k, (lo_w, hi_w) in enumerate(rwin):
+            (q05, q95), (q25, q75) = central_interval(wr[:, k], lev_r[0.9]), central_interval(wr[:, k], lev_r[0.5])
+            row = {"window": (float(lo_w), float(hi_w)),
+                   "edge_widths": (wid.get(lo_w, float("nan")), wid.get(hi_w, float("nan"))),
+                   "mean": float(wr[:, k].mean()), "q05": q05, "q95": q95, "q25": q25, "q75": q75}
+            bnd = ({"window": row["window"], **problem.range(reso.window(problem.om, lo_w, hi_w))}
+                   if problem is not None else None)
+            bnds.append(bnd)
+            res_rows.append(close(row, bnd, f"the resolution-matched window {_window_name(lo_w, hi_w)}"))
+        unsolved_warnings(bnds, len(res_rows), "resolution-matched windows")
 
     name = getattr(flow, "meta", {}).get("recipe", {}).get("name") if isinstance(
         getattr(flow, "meta", {}).get("recipe", None), dict) else None
@@ -1069,6 +1385,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         poles=PoleSet(sel.eps / beta, sel.gamma / beta, sel.a, sel.b), omega=omega, band=band,
         chi2=chi2_sel.numpy(), chi2_target=float(chi2_target), n_samples=S,
         n_accepted=int(acc.sum()), n_kept_raw=int((acc & kept_raw).sum()), windows=win,
+        resolved=res_rows, resolution=reso,
         warnings=warnings, prior=prior,
         diagnostics={"accepted_fraction": 0.0 if no_fit else frac, "no_sample_fits": no_fit,
                      "bins": bin_stats, "raw_chi2_median": float(c_raw.median()),
@@ -1084,7 +1401,22 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                      "band_table_withheld": withheld, "line_shape_readings": bool(line_shape),
                      "discrete_reading": bool(discrete),
                      "weight_on_narrow_poles": narrow_share,
-                     "band_levels": lev, **count_diag})
+                     "band_levels": lev, "resolved_band_levels": lev_r,
+                     "resolved_band_calibrated": bool(rtable), **count_diag})
+
+
+def check_measured(mg) -> None:
+    """Raises ``ValueError`` when the bins cannot carry a report: fewer than :data:`MIN_BINS`, or
+    time slices lost to rounding (:attr:`MeasuredGreens.rounded_slices`) that leave fewer than
+    three, or fewer than a quarter of them, to fit."""
+    if mg.n_bins < MIN_BINS:
+        raise ValueError(f"{mg.n_bins} bins are too few for error bars: at least {MIN_BINS} are needed, "
+                         "and 16 for the report to check them. Cut the run into more bins.")
+    lost, left = int(mg.rounded_slices.numel()), int(mg.statistical_slices.numel())
+    if lost and left < max(3.0, 0.25 * mg.n_independent):
+        raise ValueError(f"only {left} of the {mg.n_independent} time slices can be fitted: at {lost} of "
+                         "them more than half of the bins hold one and the same value. The bins were "
+                         "written with too few digits; write them with more.")
 
 
 def continue_measured(flow, mg, min_eigenvalue: float = 1e-10, cov_method: str = "structured",
@@ -1096,11 +1428,34 @@ def continue_measured(flow, mg, min_eigenvalue: float = 1e-10, cov_method: str =
     mean is estimated from the bins (``cov_method``, eigenvalues of the
     correlation floored at ``min_eigenvalue``), slices pinned by a symmetry
     (zero variance) are left out of the fit, and the samples are redrawn
-    against bootstrap resamples of the bins.  Further keyword arguments go to
-    :func:`continue_posterior`.
+    against bootstrap resamples of the bins.  The misfit a sample may have and
+    the box of the range from the data alone are those of a covariance
+    estimated from this many bins (:meth:`MeasuredGreens.calibration`).
+    Further keyword arguments go to :func:`continue_posterior`.
     """
+    check_measured(mg)
     cov = mg.covariance(min_eigenvalue, method=cov_method)
+    cal = mg.calibration(min_eigenvalue, method=cov_method)
     sl, n = cov["slices"], mg.n_bins
-    return continue_posterior(flow, mg.mean, mg.x, mg.beta, mg.sigma_encoder / math.sqrt(n),
-                              cov["inv_sqrt_R"], bins=mg.bins[:, sl], chi2_target=cov["chi2_target"],
+    sigma_enc = mg.sigma_encoder / math.sqrt(n)
+    rounded = mg.rounded_slices
+    if rounded.numel():
+        kw["notes"] = list(kw.get("notes", ())) + [
+            f"at {rounded.numel()} of the {mg.n_independent} time slices more than half of the bins hold "
+            "one and the same value: the bins were written with too few digits for the size of G there. "
+            "These slices are left out of the fit, so the report knows less than the run measured. "
+            "Write the bins with more digits."]
+        # their scatter is that of the last digit, not of the measurement: what the model is shown
+        # as their error bar, and what counts as the error bar of the run, is taken from the
+        # slices that are fitted
+        x64 = mg.x.double().numpy()
+        log_s = np.interp(x64[rounded.numpy()], x64[sl.numpy()],
+                          np.log((cov["sigma"].double() / math.sqrt(n)).numpy()))
+        sigma_enc = sigma_enc.clone()
+        sigma_enc[rounded] = torch.as_tensor(np.exp(log_s), dtype=sigma_enc.dtype)
+    kw.setdefault("chi2_target", cal["chi2_target"])
+    kw.setdefault("chi2_spread", cal["chi2_spread"])
+    kw.setdefault("box_sigma", max(cal["box_sigma"] or 0.0, box_half_width(int(sl.numel()))))
+    return continue_posterior(flow, mg.mean, mg.x, mg.beta, sigma_enc,
+                              cov["inv_sqrt_R"], bins=mg.bins[:, sl],
                               x_fit=mg.x[sl], G_fit=mg.mean[sl], sigma_fit=cov["sigma"] / math.sqrt(n), **kw)

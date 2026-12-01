@@ -411,6 +411,7 @@ def test_the_continue_command_gives_the_posterior_report_for_a_flow_checkpoint(t
           "--samples", "24", "--out", str(out), "--figure", str(figure)])
     text = capsys.readouterr().out
     assert "flow posterior" in text and "weight per window" in text
+    assert "held out of the covariance" in text and "LW rho" not in text   # the misfit the report uses
     with np.load(out) as f:
         n = f["poles_omega"].shape[0]
         assert 1 <= n <= 24 and f["A_q50"].shape == f["omega"].shape == (4001,)
@@ -420,4 +421,15 @@ def test_the_continue_command_gives_the_posterior_report_for_a_flow_checkpoint(t
     assert rep["n_samples"] == 24 and len(rep["windows"]) == 7
     assert abs(sum(w["mean"] for w in rep["windows"]) - 1.0) < 1e-3     # the windows partition the axis
     assert all(w["lo"] - 1e-6 <= w["hi"] for w in rep["windows"])       # the data-alone bracket is there
+    # the table the report leads with: windows as soft as the resolution of the data
+    assert text.index("edges as soft as that resolution") < text.index("with sharp edges")
+    soft = rep["resolved_windows"]
+    # (a mean the samples put below zero reads as zero, so the sum is 1 to their negative tails)
+    assert len(soft) >= 3 and abs(sum(w["mean"] for w in soft) - 1.0) < 1e-3
+    assert all(w["mean"] >= 0.0 for w in soft)
+    assert rep["resolution"]["degrees_of_freedom"] > 3
     assert figure.stat().st_size > 10_000
+    # the user's own edges
+    main(["continue", "--bins", str(bins), "--beta", str(mg.beta), "--checkpoint", path,
+          "--samples", "16", "--edges", "-1", "1"])
+    assert "-1 ± " in capsys.readouterr().out

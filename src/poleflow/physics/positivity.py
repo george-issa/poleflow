@@ -135,6 +135,13 @@ def certify(
                          "for a batched PoleSet")
     if not (gamma > 0).all():
         raise ValueError("certify() requires gamma > 0 (poles off the real axis)")
+    # A pole set decoded in single precision has sum b = 0 only to ~1e-8.  That
+    # remainder is a 1/omega tail the decoder never makes: left in, it puts a
+    # zero crossing at |omega| ~ 1e7 and a negative 1/omega^2 tail behind it is
+    # read as positive.  Take it out the way the decoder does.
+    sa, sb = float(a.sum()), float(b.sum())
+    if sa > 0.0 and abs(sb) <= 1e-6 * (float(np.abs(b).sum()) + sa):
+        b = b - sb * a / sa
 
     # Condition the polynomial: an affine frequency map w = c + s*u leaves the
     # sign pattern of A untouched and keeps the quadratics' coefficients O(1)

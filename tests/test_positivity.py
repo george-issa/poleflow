@@ -153,3 +153,23 @@ def test_large_dimensionless_positions_are_conditioned():
     rep = certify(eps, gamma, a, b)
     m, _, _, _ = scan_min(eps, gamma, a, b, -30_000, 30_000, 4_000_001)
     assert rep.is_positive == (m >= -1e-12), (rep, m)
+
+
+def test_negative_far_tail_is_counted_in_single_precision():
+    """The far tail is (sum a gamma - sum b eps) / (pi omega^2); here it is negative on both
+    sides.  With sum b = 0 only to single precision the certificate used to call this positive."""
+    eps = np.array([-4.0, -1.0, 2.0, 5.0])
+    gamma = np.array([0.5, 1.0, 1.0, 0.5])
+    a = np.array([0.2, 0.3, 0.3, 0.2])
+    b = np.array([-0.15, -0.05, 0.05, 0.15])
+    assert a @ gamma - b @ eps < 0
+    exact = certify(eps, gamma, a, b)
+    assert not exact.is_positive and exact.negative_weight > 1e-3
+    w = np.concatenate([-np.geomspace(1e7, 1e-3, 200001), np.geomspace(1e-3, 1e7, 200001)])
+    A = ((a[:, None] * gamma[:, None] - b[:, None] * (w - eps[:, None]))
+         / (np.pi * ((w - eps[:, None]) ** 2 + gamma[:, None] ** 2))).sum(0)
+    scan = -np.trapezoid(np.minimum(A, 0.0), w)
+    assert abs(exact.negative_weight - scan) < 1e-4
+    single = certify(eps, gamma, a.astype(np.float32), (b + 4e-9).astype(np.float32))
+    assert not single.is_positive
+    assert abs(single.negative_weight - exact.negative_weight) < 1e-5
