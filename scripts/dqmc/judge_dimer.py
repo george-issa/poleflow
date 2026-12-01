@@ -51,7 +51,7 @@ def main():
     from poleflow.data.readers import read_smoqy_dir
     from poleflow.models.flow import load_flow
     from poleflow.physics.poles import PoleSet
-    from poleflow.posterior import continue_posterior
+    from poleflow.posterior import box_half_width, continue_posterior
     from poleflow.refine import RefineConfig, refine_latent
 
     sim, U = sys.argv[1], float(sys.argv[2])
@@ -84,7 +84,8 @@ def main():
     mean, sem = mg.mean.double().numpy(), (mg.sigma / math.sqrt(N)).double().numpy()
     zsc = (mean - G_exact) / np.maximum(sem, 1e-300)
     d = torch.tensor(((G_exact - mean)[sl.numpy()] / (cov["sigma"].double().numpy() / math.sqrt(N))))
-    chi_exact = float(((d @ cov["inv_sqrt_R"].double().T) ** 2).mean() / cov["chi2_target"])
+    cal = mg.calibration(1e-10, method="structured")      # the target for a covariance estimated from N bins
+    chi_exact = float(((d @ cov["inv_sqrt_R"].double().T) ** 2).mean() / cal["chi2_target"])
     rel = float(np.median(sem[1:-1] / np.abs(mean).max()))
     print(f"{N} bins, beta {beta:g}, {mg.n_tau} slices; median relative error bar {rel:.1e}")
     print(f"measured vs exact G(tau): max |z| {np.abs(zsc[1:-1]).max():.1f}, rms z {np.sqrt((zsc[1:-1] ** 2).mean()):.2f}; "
@@ -93,7 +94,9 @@ def main():
 
     rep = continue_posterior(flow, mg.mean, mg.x, beta, mg.sigma_encoder / math.sqrt(N),
                              cov["inv_sqrt_R"], bins=mg.bins[:, sl], n_samples=200,
-                             chi2_target=cov["chi2_target"], x_fit=mg.x[sl], G_fit=mg.mean[sl],
+                             chi2_target=cal["chi2_target"], chi2_spread=cal["chi2_spread"],
+                             box_sigma=max(cal["box_sigma"] or 0.0, box_half_width(int(sl.numel()))),
+                             x_fit=mg.x[sl], G_fit=mg.mean[sl],
                              sigma_fit=cov["sigma"] / math.sqrt(N), omega=WG, **ff)
     print(rep.summary())
     rr = refine_latent(vae, mg, RefineConfig(cov_method="structured", min_eigenvalue=1e-10, solver="lm"))
@@ -119,6 +122,23 @@ def main():
         if w.get("lo") is not None and w["lo"] == w["lo"]:
             row["inside_data_alone"] = bool(w["lo"] - tol <= t <= w["hi"] + tol)
         wins.append(row)
+    # the same for the windows the report leads with (edges as soft as the resolution of the data)
+    soft = []
+    if rep.resolved:
+        tw = rep.resolution.weights_of_lines(exact.energies, exact.weights / exact.weights.sum(),
+                                             [tuple(w["window"]) for w in rep.resolved])
+        for w, t in zip(rep.resolved, tw):
+            t = float(t)
+            row = dict(w, exact=t, inside_50=bool(w["q25"] - tol <= t <= w["q75"] + tol),
+                       inside_90=bool(w["q05"] - tol <= t <= w["q95"] + tol))
+            if w.get("lo") is not None and w["lo"] == w["lo"]:
+                row["inside_data_alone"] = bool(w["lo"] - tol <= t <= w["hi"] + tol)
+            soft.append(row)
+        sh = {k: int(sum(r.get(k, False) for r in soft)) for k in ("inside_50", "inside_90", "inside_data_alone")}
+        print(f"windows as soft as the resolution: exact weight inside the stated 50% interval: {sh['inside_50']} "
+              f"of {len(soft)}; 90%: {sh['inside_90']} of {len(soft)}; inside the range the data alone allow: "
+              f"{sh['inside_data_alone']} of {sum('inside_data_alone' in r for r in soft)}; largest error of the "
+              f"mean {max(abs(r['mean'] - r['exact']) for r in soft):.4f}")
     hits = {k: int(sum(r.get(k, False) for r in wins)) for k in ("inside_50", "inside_90", "inside_data_alone")}
     print(f"exact window weights inside the stated 50% interval: {hits['inside_50']} of {len(wins)}; 90%: "
           f"{hits['inside_90']} of {len(wins)}; inside the range the data alone allow: "
@@ -132,7 +152,8 @@ def main():
            "w1": w1, "vae_chi2_over_target": float(rr.chi2_ratio),
            "flow": {"accepted": rep.n_accepted, "of": rep.n_samples,
                     "chi2_over_target_median": float(np.median(rep.chi2) / rep.chi2_target),
-                    "warnings": rep.warnings, "windows": wins, "window_hits": hits, **rep.diagnostics}}
+                    "warnings": rep.warnings, "windows": wins, "window_hits": hits,
+                    "resolved_windows": soft, **rep.diagnostics}}
     print("W1 to the exact answer:", {k: round(v, 4) for k, v in w1.items()},
           "| VAE chi2/target", round(rr.chi2_ratio, 2))
     with open(out / f"{tag}_judge.json", "w") as fh:

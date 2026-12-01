@@ -30,6 +30,9 @@ it the reported samples are resampled to its count posterior.
 `CAL_P_SMOOTH`, `CAL_P_EXACT` set the mixture of the prior the truths are
 drawn from (default 0.35 / 0.15, the step-3 recipe); with a bank that holds
 exact line spectra those are drawn with the bank's share.
+`CAL_THREADS` sets the torch threads of a shard (default 4).  Each truth also
+records its weights in the report's resolution-matched windows (truth and
+samples), and the accepted samples' poles are written beside the shard.
 `CAL_FLOOR` is handed to the report as `floor_factor` (default `auto`, the
 report's own default; `CAL_FLOOR=1` is the width floor as trained, which is
 what every run before 2026-11-25 used); each truth records the factor its
@@ -144,7 +147,7 @@ def run(flow_path, bank, out, shard, nshards, lam=10.0, base_scale=None, reps=1,
     from poleflow.physics.poles import PoleSet
     from poleflow.posterior import DEFAULT_WINDOWS, continue_posterior
 
-    torch.set_num_threads(4)
+    torch.set_num_threads(int(os.environ.get("CAL_THREADS", 4)))
     flow = load_flow(flow_path).eval()
     if base_scale is not None:
         flow.base_scale = float(base_scale)
@@ -152,7 +155,7 @@ def run(flow_path, bank, out, shard, nshards, lam=10.0, base_scale=None, reps=1,
     if count_path:
         from poleflow.models.count import load_count
         count_model = load_count(count_path)
-    rows = []
+    rows, poles = [], {}
     path = out / f"calibration.shard{shard}.json"
     first = int(os.environ.get("CAL_FIRST_REP", 0))        # skip repetitions already run elsewhere
     for j in range(first * len(NOISES), (first + int(reps)) * len(NOISES)):
@@ -199,6 +202,20 @@ def run(flow_path, bank, out, shard, nshards, lam=10.0, base_scale=None, reps=1,
                 "at_floor": rep.diagnostics.get("weight_at_trained_width_floor",
                                                 rep.diagnostics["weight_at_width_floor"])})
             rec["arms"]["posterior"][-1]["n"] = (rep.poles.a != 0).sum(-1).tolist()
+            if rep.resolved:
+                # the windows the report leads with (edges as soft as the data's resolution): exact
+                # weight of the truth and weights of the samples, for the band table of those windows
+                reso, pp = rep.resolution, rep.poles
+                wins = [tuple(w_["window"]) for w_ in rep.resolved]
+                wts = (b.A_true[m].double() * b.quad.weights.double()).numpy()
+                rec["arms"]["posterior"][-1]["resolved"] = {
+                    "edges": [hi for _, hi in wins[:-1]],
+                    "truth": reso.weights_of_lines(b.quad.nodes.double().numpy() / beta, wts / wts.sum(),
+                                                   wins).tolist(),
+                    "w": np.round(reso.weights_of_poles(pp.eps, pp.gamma, pp.a, pp.b, wins), 8).tolist(),
+                    "dof": reso.n_dof}
+                poles[f"p{j}_{m}"] = np.stack([getattr(pp, k).double().numpy()
+                                               for k in ("eps", "gamma", "a", "b")]).astype(np.float32)
             if count_model is not None:               # the same samples, counts matched to the classifier
                 rec["arms"].setdefault("posterior_count", []).append(
                     count_arm(count_model, b, m, beta, rec["arms"]["posterior"][-1], j))
@@ -208,6 +225,8 @@ def run(flow_path, bank, out, shard, nshards, lam=10.0, base_scale=None, reps=1,
         print(f"noise {nz:7.1e} beta {beta:4.0f} L {L:3d}: accepted {acc:.2f}  ({rec['seconds']:.0f}s)", flush=True)
         with open(path, "w") as fh:
             json.dump(rows, fh)
+        if poles:                                   # accepted samples, physical units, per truth
+            np.savez_compressed(str(path)[:-5] + ".poles.npz", **poles)
 
 
 def _stats(pit, fit, err):
@@ -377,6 +396,6 @@ if __name__ == "__main__":
         run(sys.argv[1], sys.argv[2], o, int(sys.argv[4]) if len(sys.argv) > 4 else 0,
             int(sys.argv[5]) if len(sys.argv) > 5 else 1,
             float(sys.argv[6]) if len(sys.argv) > 6 else 10.0,
-            float(sys.argv[7]) if len(sys.argv) > 7 else None,
+            float(sys.argv[7]) if len(sys.argv) > 7 and sys.argv[7] not in ("None", "-") else None,
             int(sys.argv[8]) if len(sys.argv) > 8 else 1,
             sys.argv[9] if len(sys.argv) > 9 else None)

@@ -63,6 +63,14 @@ def a_phys(ps, beta):
     return (p.spectral(nu) * beta).numpy()
 
 
+def tail_weights(A, far=1e6, n=4001):
+    """Weight of a spectrum below and above the grid WG: the lattice spectra are broadened by a
+    Lorentzian, and at small beta a few percent of their weight lies beyond +-30."""
+    t = np.linspace(math.log(WG[-1]), math.log(far), n)
+    w = np.exp(t)
+    return (float(np.trapezoid(A(-w) * w, t)), float(np.trapezoid(A(w) * w, t)))
+
+
 def make_truths(beta):
     from poleflow.data import exact_models as X
     from poleflow.evaluation.cases import Truth
@@ -80,7 +88,7 @@ def make_truths(beta):
             Gc = ((A * quad.weights) @ K).unsqueeze(0)
             Aw = tr.A(WG)
             out.append({"family": fam, "kind": "continuum", "params": tr.params, "A_grid": Aw,
-                        "cdf": np.cumsum(Aw) * DW,
+                        "cdf": np.cumsum(Aw) * DW, "tails": tail_weights(tr.A),
                         "truth": Truth(None, beta, x, quad, A.unsqueeze(0), Gc, None)})
     for fam in X.EXACT_DISCRETE:
         for k in range(PER_FAMILY):

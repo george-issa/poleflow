@@ -78,9 +78,13 @@ def true_windows(item, windows):
             near = any(bool((w[np.abs(e - b) < EDGE]).sum() > 2e-3) for b in (lo, hi) if math.isfinite(b))
             out.append((float(w[(e >= lo) & (e < hi)].sum()), near))
     else:
-        c = item["cdf"] / item["cdf"][-1]
-        at = lambda b: 0.0 if b == -math.inf else 1.0 if b == math.inf else float(np.interp(b, J.WG, c))
-        out = [(at(hi) - at(lo), False) for lo, hi in windows]
+        # shares of the whole weight: the weight beyond the grid counts (in the open-ended windows).
+        # Until 2026-11-28 the cumulative weight was normalised by the weight inside the grid, which
+        # shifted the lattice truths by up to 0.003 at beta = 8 and 0.015 at beta = 1 (TRAINING.md (xl))
+        left, right = item.get("tails", (0.0, 0.0))
+        c, tot = item["cdf"], item["cdf"][-1] + left + right
+        at = lambda b: 0.0 if b == -math.inf else tot if b == math.inf else left + float(np.interp(b, J.WG, c))
+        out = [((at(hi) - at(lo)) / tot, False) for lo, hi in windows]
     return out
 
 

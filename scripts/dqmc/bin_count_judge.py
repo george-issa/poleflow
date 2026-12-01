@@ -68,9 +68,15 @@ def score(rep, exact):
         lo, hi = r["window"]
         t = float(w[(exact.energies >= lo) & (exact.energies < hi)].sum())
         wins.append({"exact": t, "q": [r["q05"], r["q25"], r["q75"], r["q95"]], "data": [r["lo"], r["hi"]]})
+    # the windows the report leads with: edges as soft as the resolution of these data
+    soft = []
+    if rep.resolved:
+        tw = rep.resolution.weights_of_lines(exact.energies, w, [tuple(r["window"]) for r in rep.resolved])
+        soft = [{"exact": float(t), "q": [r["q05"], r["q25"], r["q75"], r["q95"]], "data": [r["lo"], r["hi"]],
+                 "mean": r["mean"]} for r, t in zip(rep.resolved, tw)]
     d = rep.diagnostics
     cdf = np.cumsum(rep.band["mean"]) * DW
-    return {"windows": wins, "w1": float(np.abs(cdf - exact.cdf(WG)).sum() * DW),
+    return {"windows": wins, "resolved": soft, "w1": float(np.abs(cdf - exact.cdf(WG)).sum() * DW),
             "accepted": d["accepted_fraction"], "chi2_median": float(np.median(rep.chi2)),
             "relative_error_bar": d.get("relative_error_bar"), "warnings": list(rep.warnings),
             "flagged": bool(d.get("line_shape_readings"))}
@@ -106,7 +112,10 @@ def run(out, flow_path, sim, U, k):
                     msg.append(f"{arm}: {a['error'][:60]}")
                 else:
                     hit = sum(wn["q"][0] - 1e-6 <= wn["exact"] <= wn["q"][3] + 1e-6 for wn in a["windows"])
-                    msg.append(f"{arm}: {hit} of {len(a['windows'])} inside 90%, W1 {a['w1']:.3f}, "
+                    hs = sum(wn["q"][0] - 1e-6 <= wn["exact"] <= wn["q"][3] + 1e-6 for wn in a["resolved"])
+                    hd = sum(wn["data"][0] - 1e-6 <= wn["exact"] <= wn["data"][1] + 1e-6 for wn in a["resolved"])
+                    msg.append(f"{arm}: resolved {hs} of {len(a['resolved'])} inside 90%, {hd} inside the "
+                               f"data-alone range; sharp {hit} of {len(a['windows'])}, W1 {a['w1']:.3f}, "
                                f"accepted {a['accepted']:.0%}, {len(a['warnings'])} warnings")
             print(f"{tag} bins {n:3d} from {s:3d} | " + " | ".join(msg) + f" | {row['seconds']:.0f}s", flush=True)
     with open(out / f"bins_{tag}.json", "w") as fh:
@@ -115,9 +124,9 @@ def run(out, flow_path, sim, U, k):
     print(f"-> {out}/bins_{tag}.json")
 
 
-def held(rows, arm):
+def held(rows, arm, key="windows"):
     ok = [r[arm] for r in rows if "error" not in r[arm]]
-    w = [wn for a in ok for wn in a["windows"]]
+    w = [wn for a in ok for wn in a.get(key, [])]
     if not w:
         return None
     h50 = np.array([wn["q"][1] - 1e-6 <= wn["exact"] <= wn["q"][2] + 1e-6 for wn in w])
@@ -136,13 +145,21 @@ def fig(out):
     out = Path(out)
     runs = [json.load(open(f)) for f in sorted(out.glob("bins_*.json"))]
     res = {}
-    f, axes = plt.subplots(len(runs), 3, figsize=(14, 3.7 * len(runs)), squeeze=False)
+    f, axes = plt.subplots(len(runs), 4, figsize=(18.5, 3.7 * len(runs)), squeeze=False)
     for row_ax, d in zip(axes, runs):
         counts = sorted({r["bins"] for r in d["rows"]})
         res[d["run"]] = {}
         for arm, col, lab in (("default", OFF, "at the defaults"), ("stated", ON, "stated to be discrete")):
             hs = [held([r for r in d["rows"] if r["bins"] == n], arm) for n in counts]
             res[d["run"]][arm] = dict(zip(map(str, counts), hs))
+            soft = [held([r for r in d["rows"] if r["bins"] == n], arm, "resolved") for n in counts]
+            if any(soft):
+                res[d["run"]][arm + ", resolved windows"] = dict(zip(map(str, counts), soft))
+                xs_ = [n for n, h in zip(counts, soft) if h]
+                row_ax[3].plot(xs_, [h["held90"] for h in soft if h], color=col, marker="o", lw=1.6,
+                               label=f"90%, {lab}")
+                row_ax[3].plot(xs_, [h["held50"] for h in soft if h], color=col, marker="o", mfc="white",
+                               lw=1.0, ls=":", label=f"50%, {lab}")
             xs = [n for n, h in zip(counts, hs) if h]
             hs = [h for h in hs if h]
             row_ax[0].plot(xs, [h["held90"] for h in hs], color=col, marker="o", lw=1.6, label=f"90%, {lab}")
@@ -152,9 +169,12 @@ def fig(out):
             row_ax[2].plot(xs, [h["width90"] for h in hs], color=col, marker="o", lw=1.6, label=lab)
         for lv in (0.5, 0.9):
             row_ax[0].axhline(lv, color=INK, lw=0.8, ls="--")
+            row_ax[3].axhline(lv, color=INK, lw=0.8, ls="--")
         row_ax[0].set_ylim(0, 1.02)
+        row_ax[3].set_ylim(0, 1.02)
+        row_ax[3].set_title("the same in the windows as soft as the resolution", fontsize=10)
         row_ax[0].set_ylabel(d["run"].replace("_", ", ").replace("b", "$\\beta$ = "), fontsize=10)
-        row_ax[0].set_title("exact weight inside the stated interval (share of windows)", fontsize=10)
+        row_ax[0].set_title("exact weight inside the stated interval,\nsharp windows (share of windows)", fontsize=10)
         row_ax[1].set_title("error W$_1$ (geometric mean over subsets)", fontsize=10)
         row_ax[2].set_title("mean width of the 90% interval", fontsize=10)
         for ax in row_ax:

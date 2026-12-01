@@ -28,6 +28,11 @@ that test something are the partitions the table does NOT have (beta, for a
 table by error bar) and the spread over repetitions.  `--evaluate` fits nothing and scores the table already
 beside the checkpoint on the given run.
 
+`--resolved` does all of this for the windows the report leads with (edges as
+soft as the resolution of the data; the calibration run stores the truth's and
+the samples' weights in them) and writes the table under `resolved` in the same
+file, leaving the table of the sharp windows as it is.
+
 Writes `<flow.pt>.bands.json` (picked up by `load_flow`) and
 `<cal dir>/band_calibration.{json,png}`.
 """
@@ -49,7 +54,7 @@ NOISE_EDGES = (1e-4, 1e-3, 1e-2)
 BETA_EDGES = (2.5, 10.0)
 
 
-def load(cals, arm, unflagged_only=False):
+def load(cals, arm, unflagged_only=False, resolved=False):
     """Per truth: the central level that just covers each window weight, its error bar, beta,
     parity and repetition.  With `unflagged_only`, truths whose report flags narrow lines are
     left out: the report withholds the table from those, so they are not what it corrects."""
@@ -63,6 +68,20 @@ def load(cals, arm, unflagged_only=False):
     for r in rows:
         wt = np.array(r["w_true"])
         for m, a in enumerate(r["arms"][arm]):
+            if resolved:
+                # the windows with edges as soft as the data's resolution: their number differs
+                # from truth to truth, so every (truth, window) pair is one row with one statistic
+                w, t = np.array(a["resolved"]["w"]), np.array(a["resolved"]["truth"])
+                pit = ((w < t).sum(0) + rng.random(t.size)) / (len(w) + 1)
+                if unflagged_only and a.get("line_shape"):
+                    continue
+                for v in np.abs(2.0 * pit - 1.0):
+                    need.append([v])
+                    noise.append(r["rel_noise"][m] if "rel_noise" in r else r["noise"])
+                    beta.append(r["beta"])
+                    half.append(m % 2)
+                    fold.append(r.get("rep", 0))
+                continue
             w = np.array(a["w"])
             pit = ((w < wt[m]).sum(0) + rng.random(wt.shape[1])) / (len(w) + 1)
             if unflagged_only and a.get("line_shape"):
@@ -146,20 +165,26 @@ def main():
     ap.add_argument("--unflagged-only", action="store_true",
                     help="fit and test on the truths whose report does not flag narrow lines (the ones "
                          "the table is applied to); needs runs made with CAL_FLOOR=auto")
+    ap.add_argument("--resolved", action="store_true",
+                    help="fit the table of the resolution-matched windows (the ones the report leads "
+                         "with) and store it under 'resolved' in the checkpoint's band table; rows are "
+                         "(truth, window) pairs, so --min-truths counts windows")
     args = ap.parse_args()
     cal = Path(args.cal)
-    need, noise, beta, half, fold = load([cal] + args.also, args.arm, args.unflagged_only)
+    need, noise, beta, half, fold = load([cal] + args.also, args.arm, args.unflagged_only, args.resolved)
+    tag = "_resolved" if args.resolved else ""
     if args.evaluate:
         table = json.load(open(args.flow + ".bands.json"))
+        table = table["resolved"] if args.resolved else table
         every = np.ones(len(need), bool)
         ident = {"targets": list(BAND_TARGETS), "noise_edges": [], "beta_edges": [],
                  "levels": [[list(BAND_TARGETS)]]}
         print(f"{len(need)} truths, none of them used to fit the table ({table['kind']}, from {table['source']})")
         res = {"plain": jsonable(report("plain quantiles     ", ident, need, noise, beta, every)),
                "table": jsonable(report("table as shipped    ", table, need, noise, beta, every))}
-        with open(cal / "band_table_test.json", "w") as fh:
+        with open(cal / f"band_table_test{tag}.json", "w") as fh:
             json.dump(res, fh, indent=1)
-        print(f"-> {cal}/band_table_test.json")
+        print(f"-> {cal}/band_table_test{tag}.json")
         return
     ident = {"targets": list(BAND_TARGETS), "noise_edges": [], "beta_edges": [],
              "levels": [[list(BAND_TARGETS)]]}
@@ -198,9 +223,16 @@ def main():
                  source=", ".join([str(cal)] + args.also),
                  test_protocol="leave-one-repetition-out" if args.cv else "fitted on even truths, tested on odd",
                  held_out_test=jsonable(chosen), held_out_plain=jsonable(before))
+    if args.resolved:                       # beside the table of the sharp windows, which is kept
+        final["windows"] = "edges as soft as the resolution of the data (poleflow.resolution)"
+        side = json.load(open(args.flow + ".bands.json")) if Path(args.flow + ".bands.json").exists() else {}
+        side["resolved"] = final
+    else:
+        old = json.load(open(args.flow + ".bands.json")) if Path(args.flow + ".bands.json").exists() else {}
+        side = {**final, **({"resolved": old["resolved"]} if "resolved" in old else {})}
     with open(args.flow + ".bands.json", "w") as fh:
-        json.dump(final, fh, indent=1)
-    with open(cal / "band_calibration.json", "w") as fh:
+        json.dump(side, fh, indent=1)
+    with open(cal / f"band_calibration{tag}.json", "w") as fh:
         json.dump({"plain": jsonable(before), "pooled": jsonable(r_pool), "by_noise": jsonable(r_noise),
                    "by_noise_and_beta": jsonable(r_str), "table": final}, fh, indent=1)
     print("levels written (" + final["kind"] + "): pooled " + ", ".join(
@@ -245,8 +277,8 @@ def main():
     f.suptitle(f"Band calibration ({len(need)} held-out truths, {how}): "
                f"50% / 90% bands hold the truth {a[0.5][0]:.2f} / {a[0.9][0]:.2f} of the time "
                f"(plain quantiles: {before['all'][0.5][0]:.2f} / {before['all'][0.9][0]:.2f})", fontsize=10.5)
-    f.savefig(cal / "band_calibration.png", dpi=150)
-    print(f"-> {args.flow}.bands.json, {cal}/band_calibration.json + .png")
+    f.savefig(cal / f"band_calibration{tag}.png", dpi=150)
+    print(f"-> {args.flow}.bands.json, {cal}/band_calibration{tag}.json + .png")
 
 
 if __name__ == "__main__":
