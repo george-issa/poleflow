@@ -1,6 +1,6 @@
 # Figures: model `F3L_60k_s1`
 
-Built 2026-11-27 by `python scripts/figures/build.py F3L_60k_s1`. Read in folder order: what the model reconstructs when the answer is known, what it does on real DQMC bins, whether its error bars hold, and the checks behind those.
+Built 2026-11-30 by `python scripts/figures/build.py F3L_60k_s1`. Read in folder order: what the model reconstructs when the answer is known, what it does on real DQMC bins, whether its error bars hold, and the checks behind those.
 
 Error throughout is the area between the reconstructed and the exact cumulative spectral weight (W1, in units of omega; lower is better). "Relative error bar" is the error bar of G(tau) over its largest value.
 
@@ -104,6 +104,14 @@ Blue: posterior median and 90% band. Grey: MaxEnt. Dashed: exact. A red title ma
 
 ![basic_spectra_examples.png](1_known_answers/basic_spectra_examples.png)
 
+**act100.png**
+
+ACT100, the fixed test set of ACTest: its 40 fermionic spectra that are positive and normalised, at beta = 20 with 201 time points, through the report and through MaxEnt.
+
+One point per test; below the line this model is closer. Left: the cumulative-weight error. Right: the mean error of the weight in the windows of the report's first table. Top: error bars of 1e-3. Bottom: 1e-4.
+
+![act100.png](1_known_answers/act100.png)
+
 ## 2_real_data
 
 Real DQMC data.
@@ -164,9 +172,33 @@ Left: the posterior band and median. Middle: how well each accepted sample fits 
 
 ![holstein_dqmc.png](2_real_data/holstein_dqmc.png)
 
+**holstein_dataset.png**
+
+The Holstein DQMC dataset at half filling: 384 runs (6 couplings, 4 phonon frequencies, beta = 5 to 20, 400 bins each), each with a SmoQyDEAC spectrum. No exact answer exists: this is agreement between three continuations of the same bins, not error.
+
+Top left: how well each spectrum fits the bins. Top middle and right: share of windows where the weight of SmoQyDEAC and of MaxEnt lies inside the range the data alone allow, and inside the report's 90% interval, by beta. Bottom left: distance between the three spectra by coupling. Bottom right: the mean width of the two statements. From beta = 13 the system orders, the bins are far from Gaussian and the report warns.
+
+![holstein_dataset.png](2_real_data/holstein_dataset.png)
+
+**holstein_dataset_spectra.png**
+
+Spectra of the Holstein dataset: the report's median and band, SmoQyDEAC and MaxEnt on the same bins.
+
+One panel per run. The title gives how well each fits the bins.
+
+![holstein_dataset_spectra.png](2_real_data/holstein_dataset_spectra.png)
+
 ## 3_error_bars
 
 Whether the stated intervals contain the truth as often as they say.
+
+**windows_the_data_resolve.png**
+
+The first table of the report, on 1096 spectra with exact weights: windows whose edges are as soft as the resolution of the data, next to the windows with sharp edges.
+
+Left and middle: share of windows whose exact weight lies inside the posterior 50% and 90% intervals; dashes are nominal. On bands of lines the sharp windows are short and the soft ones are not. Right: the mean width of the range the data alone allow and of the posterior 90% interval, with the number of windows whose exact weight is inside the first.
+
+![windows_the_data_resolve.png](3_error_bars/windows_the_data_resolve.png)
 
 **prior_draws.png**
 
@@ -202,19 +234,35 @@ Left: share of windows whose exact weight lies inside the stated intervals, with
 
 **dqmc_few_bins.png**
 
-The three DQMC runs with known answers, continued from subsets of 25 to 200 of their 400 bins. At beta = 8 the intervals fail on the subsets. On the dimer the cause is in the bins: rare bins carry the mean, and an error bar taken from few bins is far too small.
+The three DQMC runs with known answers, continued from subsets of 25 to 200 of their 400 bins. In the windows the data resolve the 90% intervals hold on the dimer at every number of bins and on the ring from 100 bins; with sharp edges they are short at beta = 8. At beta = 8 rare bins carry the mean, an error bar taken from few of them is too small, and the report warns on every subset.
 
-One row per run. Left: share of windows whose exact weight lies inside the stated 90% (filled) and 50% (open) intervals, at the defaults (blue) and with the spectrum stated to be discrete (green); dashes are nominal. Middle: the error. Right: the mean width of the 90% interval.
+One row per run. First panel: share of sharp windows whose exact weight lies inside the stated 90% (filled) and 50% (open) intervals, at the defaults (blue) and with the spectrum stated to be discrete (green); dashes are nominal. Second: the error. Third: the mean width of the 90% interval. Fourth: the first panel for the windows whose edges are as soft as the resolution.
 
 ![dqmc_few_bins.png](2_real_data/dqmc_few_bins.png)
 
 **dqmc_check_of_the_bins.png**
 
-The check of the bins the report makes, on the three DQMC runs with known answers and on the Holstein cell: the share of time slices whose bins are heavy-tailed. The two runs at beta = 8 are far above the line from which the report warns; the two whose error bars hold are below it.
+The check of the bins the report makes, on the three DQMC runs with known answers and on the Holstein cell: the share of time slices whose bins are heavy-tailed. The two runs at beta = 8 are far above the line from which the report warns; the other two are below it.
 
-Left: the check on subsets of consecutive bins, one point per subset, the line through the medians. Right: how often the stated 90% intervals held the exact weight from the same subsets.
+Left: the check on subsets of consecutive bins, one point per subset, the line through the medians. Right: how often the stated 90% intervals with sharp edges held the exact weight from the same subsets.
 
 ![dqmc_check_of_the_bins.png](2_real_data/dqmc_check_of_the_bins.png)
+
+**dqmc_gaussian_bins_control.png**
+
+The control for the dimer at beta = 8: bins drawn from a Gaussian with the covariance of the DQMC bins around the exact G, continued the same way. With Gaussian bins the intervals hold, so what is left on the DQMC bins comes from the bins and not from the report.
+
+Share of the windows the data resolve whose exact weight lies inside the stated 90% and 50% intervals, from six sets of 100 and of 200 bins, and the largest miss of a 90% interval.
+
+![dqmc_gaussian_bins_control.png](2_real_data/dqmc_gaussian_bins_control.png)
+
+**report_figure_hubbard_dimer.png**
+
+The figure `poleflow continue` writes, for the DQMC dimer at beta = 8 (the example of the README).
+
+Top left: the mean of the samples, each smoothed over a quarter of what the data resolve, with the 90% band; the bars under the axis are the width the data resolve at that frequency. Top right: how well each sample fits the bins. Bottom: the two tables of the report, the weight per window with its 50% and 90% intervals inside the range the data alone allow (grey); left with edges as soft as the resolution, right with sharp edges.
+
+![report_figure_hubbard_dimer.png](2_real_data/report_figure_hubbard_dimer.png)
 
 **bands_of_many_lines.png**
 
@@ -251,6 +299,30 @@ The stated intervals cut to the possible range (not below zero, not outside the 
 Grey: as the judges stored them. Blue: with the cut. Left and middle: share of windows whose exact weight lies inside the 50% and 90% intervals. Right: the mean width of the 90% interval. The figures above were made before the cut.
 
 ![intervals_cut_to_the_possible_range.png](4_checks/intervals_cut_to_the_possible_range.png)
+
+**lattice_exact_weights_recount.png**
+
+The exact weights of the lattice spectra, recounted. The judges had cut the frequency axis at 30 and left out the weight beyond it, so the figures above that were made before understate how often the intervals of lattice spectra hold.
+
+Grey: with the exact weights as the judges had them. Blue: with the weight beyond the grid counted. Share of sharp windows whose exact weight lies inside the stated 50% and 90% intervals, by setting.
+
+![lattice_exact_weights_recount.png](4_checks/lattice_exact_weights_recount.png)
+
+**negative_weight_restraint.png**
+
+Negative spectral weight in the fitted samples, and a restraint on it in the fit, at beta = 8 and error bars of 1e-3. The restraint is not adopted.
+
+Grey: the fit as it is. Blue and orange: with the restraint at a tolerance of 0.1% and 0.3% of the norm. Top: negative weight of the samples and the share of samples that fit. Bottom: share of windows whose exact weight lies inside the intervals, and the error of the window weights.
+
+![negative_weight_restraint.png](4_checks/negative_weight_restraint.png)
+
+**negative_weight_restraint_small_error_bars.png**
+
+The same at error bars of 1e-4, and on bands of 64 lines.
+
+As above. On sharp lines the restraint costs coverage and fewer samples fit.
+
+![negative_weight_restraint_small_error_bars.png](4_checks/negative_weight_restraint_small_error_bars.png)
 
 **lines_whenever_they_fit_on_prior_draws.png**
 
