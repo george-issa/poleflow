@@ -11,6 +11,11 @@
 - The report checks the bins: it warns when they are far from Gaussian, when
   there are too few to check, and when no non-negative spectrum fits the data
   within the error bars.
+- `report.npz` holds the curve of the figure as `A_curve`, with `A_curve_q05`
+  and `A_curve_q95` (`PosteriorReport.curve` in Python). Its area is the whole
+  spectral weight. The galleries in `figures/` draw this curve; they drew the
+  median at each frequency before, which is not a spectrum and had an area of
+  0.24 to 0.96.
 - The report leads with windows whose edges are as soft as the resolution of
   the data. Their weights do not depend on which side of an edge a line sits.
   The table of windows with sharp edges follows, with a sentence that it rests

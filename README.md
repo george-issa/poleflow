@@ -149,7 +149,12 @@ inside their intervals.
   not trained on, error bars smaller than the systematic errors, inputs outside
   the trained range, every pole in use.
 
-`report.npz` holds the band of A(ω) on a grid and every accepted pole set.
+`report.npz` holds A(ω) on a grid and every accepted pole set. `A_curve` is
+the spectrum to plot, the curve of the figure, and its area is the whole
+spectral weight. `A_q05` to `A_q95` are quantiles of the samples taken at each
+frequency separately. They form a band; none of them is a spectrum, and the
+area under the median `A_q50` is well below 1 where the samples put a narrow
+peak at slightly different places.
 `report.npz.json` holds the window tables, the warnings and the diagnostics.
 
 The figure draws the mean of the samples and their 90% band. The samples put
