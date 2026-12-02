@@ -18,10 +18,15 @@ an error.  For every cell with a SmoQyDEAC spectrum it records
   - the warnings of the report.
 
     python scripts/dqmc/holstein_dataset_judge.py run OUT FLOW [SHARD NSHARDS]
+    python scripts/dqmc/holstein_dataset_judge.py shown OUT FLOW
     python scripts/dqmc/holstein_dataset_judge.py fig OUT
 
 `run` writes OUT/cells[.shardK].json and .npz (the curves); `fig` writes
 OUT/holstein_dataset.{json,png} and OUT/holstein_dataset_spectra.png.
+`shown` recomputes the curves of the cells that the grid of spectra draws
+(same bins, same samples) into OUT/shown.npz, which `fig` prefers.  The curve
+drawn for the report is `PosteriorReport.curve`, the mean of the samples: it
+carries the whole weight, and the median at each frequency does not.
 A spectrum given on a grid is read as its own solver reads it: weight
 A(omega_j) d omega at every grid point.
 """
@@ -186,7 +191,8 @@ def run(out, flow_path, shard=0, nshards=1):
                       "maxent_deac": float(np.abs(c_me - c_ref).sum() * DW) if mxe else None}}
         rows.append(row)
         st = slice(None, None, 5)
-        curves[f"c{i}"] = np.stack([rep.band["q05"][st], rep.band["q50"][st], rep.band["q95"][st],
+        cv = rep.curve()
+        curves[f"c{i}"] = np.stack([cv["q05"][st], cv["mean"][st], cv["q95"][st],
                                     np.interp(WG[st], mg.reference[0].double().numpy(), mg.reference[1].double().numpy()),
                                     np.interp(WG[st], me.omega, me.A) if mxe else np.full(WG[st].shape, np.nan)]
                                    ).astype(np.float32)
@@ -212,7 +218,37 @@ def load(out):
         rows += json.load(open(f))["rows"]
         with np.load(str(f)[:-5] + ".npz") as z:
             curves.update({k: z[k] for k in z.files})
+    if (Path(out) / "shown.npz").exists():                       # the drawn cells, recomputed
+        with np.load(Path(out) / "shown.npz") as z:
+            curves.update({k: z[k] for k in z.files})
     return rows, curves
+
+
+SHOW_L, SHOW_B, SHOW_OM = (0.125, 0.3, 0.35, 0.375), (5.0, 10.0, 15.0, 20.0), 1.0
+
+
+def shown(out, flow_path):
+    """The curves of the cells the grid of spectra draws, again, as `PosteriorReport.curve`."""
+    from poleflow.data.readers import read_gissa_cube
+    from poleflow.models.flow import load_flow
+    from poleflow.posterior import continue_measured
+    out = Path(out)
+    ac, dos = paths()
+    flow = load_flow(flow_path).eval()
+    rows, old = load(out)
+    done = {r["index"] for r in rows if "error" not in r}
+    new = {}
+    for i, (lam, om, beta) in enumerate(cells()):
+        if om != SHOW_OM or lam not in SHOW_L or beta not in SHOW_B or i not in done:
+            continue
+        mg = read_gissa_cube(ac, beta=beta, omega=om, n=1.0, lam=lam, dos_path=dos)
+        rep = continue_measured(flow, mg, omega=WG, n_samples=S, generator=torch.Generator().manual_seed(9))
+        cv, st = rep.curve(), slice(None, None, 5)
+        new[f"c{i}"] = np.stack([cv["q05"][st], cv["mean"][st], cv["q95"][st], old[f"c{i}"][3], old[f"c{i}"][4]]
+                                ).astype(np.float32)
+        print(f"#{i:3d} lambda {lam:g} beta {beta:g}: area under the curve {np.trapezoid(cv['mean'], WG):.3f}, "
+              f"under the median at each frequency {np.trapezoid(rep.band['q50'], WG):.3f}", flush=True)
+        np.savez_compressed(out / "shown.npz", **new)
 
 
 def tally(rows):
@@ -394,9 +430,9 @@ def fig(out):
 
     # spectra: a grid of cells at one phonon frequency
     by = {(r["lam"], r["omega"], r["beta"]): r for r in rows}
-    show_l = [l for l in (0.125, 0.3, 0.35, 0.375) if l in lams]
-    show_b = [b for b in (5.0, 10.0, 15.0, 20.0) if b in betas]
-    om0 = 1.0
+    show_l = [l for l in SHOW_L if l in lams]
+    show_b = [b for b in SHOW_B if b in betas]
+    om0 = SHOW_OM
     if not any((l, om0, b) in by for l in show_l for b in show_b):
         print(f"-> {out}/holstein_dataset.png, holstein_dataset.json (no cells for the grid of spectra yet)")
         return
@@ -411,9 +447,9 @@ def fig(out):
             if r is None:
                 ax.set_axis_off()
                 continue
-            q05, q50, q95, ref, me = curves[f"c{r['index']}"]
+            q05, mean, q95, ref, me = curves[f"c{r['index']}"]
             ax.fill_between(wg[m], q05[m], q95[m], color=BLUE, alpha=0.25, lw=0)
-            ax.plot(wg[m], q50[m], color=BLUE, lw=1.3, label="report: median and 90% band")
+            ax.plot(wg[m], mean[m], color=BLUE, lw=1.3, label="report: mean of the samples and 90% band")
             ax.plot(wg[m], ref[m], color=INK, lw=1.1, label="SmoQyDEAC")
             ax.plot(wg[m], me[m], color=GREY, lw=1.1, label="MaxEnt")
             ax.set_ylim(0, 1.25 * max(float(ref[m].max()), float(me[m].max()), float(np.quantile(q95[m], 0.98))))
@@ -434,5 +470,7 @@ def fig(out):
 if __name__ == "__main__":
     if sys.argv[1] == "fig":
         fig(sys.argv[2])
+    elif sys.argv[1] == "shown":
+        shown(sys.argv[2], sys.argv[3])
     else:
         run(sys.argv[2], sys.argv[3], *(int(v) for v in sys.argv[4:6]))

@@ -9,6 +9,7 @@ exact cumulative weight) and how often the stated intervals hold the exact
 window weight.
 
     python scripts/step3/basic_spectra_judge.py run OUT FLOW BETA NOISE [PER=10]
+    python scripts/step3/basic_spectra_judge.py curves OUT FLOW
     python scripts/step3/basic_spectra_judge.py fig OUT
 
 Two measures of the error are kept, because they say different things on
@@ -20,7 +21,13 @@ does not care where inside a window the weight sits.
 
 `run` writes OUT/basic_b<beta>_n<noise>.json and the curves of the first two
 spectra of each family beside it; `fig` writes OUT/basic_spectra.{json,png}
-and OUT/basic_gallery_b<beta>_n<noise>.png.
+and OUT/basic_gallery_b<beta>_n<noise>.png.  `curves` recomputes the stored
+curves of every setting found in OUT (same data, same samples) without
+touching the scores.
+
+The curve drawn for the model is `PosteriorReport.curve`, what the figure of
+the report draws: the mean of the samples, which carries the whole weight.
+The median at each frequency does not and is not drawn.
 """
 import json
 import sys
@@ -158,8 +165,8 @@ def run(out, flow_path, beta, noise, per):
                "maxent_windows": grid_windows(A_me, DEFAULT_WINDOWS), "seconds": time.time() - t0}
         rows.append(row)
         if item["k"] < 2:
-            b = rep.band
-            curves[f"c{i}"] = np.stack([item["A_grid"][pick], b["q50"][pick], b["q05"][pick], b["q95"][pick],
+            b = rep.curve()
+            curves[f"c{i}"] = np.stack([item["A_grid"][pick], b["mean"][pick], b["q05"][pick], b["q95"][pick],
                                         A_me[pick]])
         q, t = np.array(fit["reported"]), np.array(fit["truth"])
         print(f"{item['family']:14s} #{item['k']:2d}  W1 {fit['w1']:.4f}  MaxEnt {row['maxent_w1']:.4f}  inside the "
@@ -171,6 +178,33 @@ def run(out, flow_path, beta, noise, per):
                   indent=1, default=float)
     np.savez_compressed(out / f"{tag}.curves.npz", **curves)
     print(f"-> {out}/{tag}.json")
+
+
+def redo_curves(out, flow_path):
+    """The stored curves again, as `PosteriorReport.curve`, for every setting found in OUT."""
+    from poleflow.evaluation import cases as C
+    from poleflow.models.flow import load_flow
+    from poleflow.posterior import continue_posterior
+    flow = load_flow(flow_path).eval()
+    pick = np.searchsorted(J.WG, SHOW)
+    for path in sorted(Path(out).glob("basic_b*_n*.json")):
+        d = json.load(open(path))
+        cpath = Path(str(path)[:-5] + ".curves.npz")
+        old = dict(np.load(cpath))
+        new = {}
+        for i, item in enumerate(items(d["beta"], len(d["rows"]) // len(FAMILIES))):
+            if f"c{i}" not in old:
+                continue
+            inst = C.draw(item["truth"], d["noise"], 100 + i)
+            rep = continue_posterior(flow, inst.G, inst.truth.x, d["beta"], inst.sigma, inst.isr, n_samples=F.S,
+                                     omega=J.WG, bounds=False, generator=torch.Generator().manual_seed(9))
+            b = rep.curve()
+            new[f"c{i}"] = np.stack([item["A_grid"][pick], b["mean"][pick], b["q05"][pick], b["q95"][pick],
+                                     old[f"c{i}"][4]])
+            print(f"{path.name} {item['family']:14s} #{item['k']}  area under the curve "
+                  f"{np.trapezoid(b['mean'], J.WG):.3f}, under the median at each frequency "
+                  f"{np.trapezoid(rep.band['q50'], J.WG):.3f}", flush=True)
+        np.savez_compressed(cpath, **new)
 
 
 def grid_windows(A, windows):
@@ -232,10 +266,10 @@ def gallery(d, curves, path):
     f, axes = plt.subplots(2, len(FAMILIES), figsize=(3.1 * len(FAMILIES), 5.6), squeeze=False)
     for col, family in enumerate(FAMILIES):
         for ax, r in zip(axes[:, col], [r for r in rows if r["family"] == family][:2]):
-            A, q50, q05, q95, me = curves[f"c{r['index']}"]
+            A, mean, q05, q95, me = curves[f"c{r['index']}"]
             ax.fill_between(SHOW, q05, q95, color=BLUE, alpha=0.25, lw=0)
             ax.plot(SHOW, me, color=GREY, lw=1.2, label="MaxEnt")
-            ax.plot(SHOW, q50, color=BLUE, lw=1.4, label="this model: median, 90% band")
+            ax.plot(SHOW, mean, color=BLUE, lw=1.4, label="this model: mean of the samples, 90% band")
             ax.plot(SHOW, A, color=INK, lw=1.0, ls="--", label="exact")
             ax.set_ylim(0, 1.25 * A.max())
             worse = r["fit"]["w1"] > r["maxent_w1"]
@@ -318,6 +352,8 @@ def main():
     if sys.argv[1] == "fig":
         backfill(sys.argv[2])
         return fig(sys.argv[2])
+    if sys.argv[1] == "curves":
+        return redo_curves(sys.argv[2], sys.argv[3])
     run(sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5]), int(sys.argv[6]) if len(sys.argv) > 6 else 10)
 
 

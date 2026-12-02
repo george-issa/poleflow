@@ -1,14 +1,14 @@
 # Figures: model `F3L_60k_s1`
 
-Built 2026-11-30 by `python scripts/figures/build.py F3L_60k_s1`. Read in folder order: what the model reconstructs when the answer is known, what it does on real DQMC bins, whether its error bars hold, and the checks behind those.
+Built 2026-12-01 by `python scripts/figures/build.py F3L_60k_s1`. Read in folder order: what the model reconstructs when the answer is known, what it does on real DQMC bins, whether its error bars hold, and the checks behind those.
 
 Error throughout is the area between the reconstructed and the exact cumulative spectral weight (W1, in units of omega; lower is better). "Relative error bar" is the error bar of G(tau) over its largest value.
 
 ## 1_known_answers
 
-Spectra with an exact answer, given noise and continued with `continue_posterior` at its defaults (the call a user makes) and with MaxEnt on the same data. Blue: posterior median and 90% band. Grey: MaxEnt. Black: exact. Panel titles give the error of each; a red title marks a spectrum where MaxEnt is the lower.
+Spectra with an exact answer, given noise and continued with `continue_posterior` at its defaults (the call a user makes) and with MaxEnt on the same data. Blue: the curve the report's figure draws, the mean of the samples and their 90% band. Its area is the whole spectral weight. Grey: MaxEnt. Black: exact. Panel titles give the error of each; a red title marks a spectrum where MaxEnt is the lower.
 
-On line spectra the median curve is low wherever the samples disagree about a line's exact position, and the band is clipped where it towers over the rest; the error is taken on the cumulative weight, which has neither problem. "Narrow lines flagged" in a title means the report warned that the data favour lines narrower than the model was trained on, and states wider window intervals for them.
+On line spectra the band is clipped where it towers over the rest; the error is taken on the cumulative weight, which does not have this problem. "Narrow lines flagged" in a title means the report warned that the data favour lines narrower than the model was trained on, and states wider window intervals for them.
 
 | setting | lattice spectra: this model / MaxEnt | lower on | line spectra: this model / MaxEnt | lower on |
 |---|---|---|---|---|
@@ -100,7 +100,7 @@ One row per setting. Left: the cumulative-weight error over MaxEnt's, one point 
 
 Two examples of each basic spectrum at beta = 8, relative error bar 1e-3.
 
-Blue: posterior median and 90% band. Grey: MaxEnt. Dashed: exact. A red title marks a spectrum where MaxEnt has the lower cumulative-weight error.
+Blue: mean of the samples and 90% band. Grey: MaxEnt. Dashed: exact. A red title marks a spectrum where MaxEnt has the lower cumulative-weight error.
 
 ![basic_spectra_examples.png](1_known_answers/basic_spectra_examples.png)
 
@@ -168,7 +168,7 @@ As for the dimer at beta = 8.
 
 Real DQMC bins of a Holstein model (beta = 8, 400 bins). No exact answer exists; the dashed curve is another continuation of the same data, not the truth.
 
-Left: the posterior band and median. Middle: how well each accepted sample fits the bins (1 = as well as the noise allows). Right: weight per frequency window: the posterior's 50% and 90% intervals inside the range the data alone allow (grey).
+Left: the mean of the samples and their band. Middle: how well each accepted sample fits the bins (1 = as well as the noise allows). Right: weight per frequency window: the posterior's 50% and 90% intervals inside the range the data alone allow (grey).
 
 ![holstein_dqmc.png](2_real_data/holstein_dqmc.png)
 
@@ -182,7 +182,7 @@ Top left: how well each spectrum fits the bins. Top middle and right: share of w
 
 **holstein_dataset_spectra.png**
 
-Spectra of the Holstein dataset: the report's median and band, SmoQyDEAC and MaxEnt on the same bins.
+Spectra of the Holstein dataset: the mean of the report's samples and their band, SmoQyDEAC and MaxEnt on the same bins.
 
 One panel per run. The title gives how well each fits the bins.
 

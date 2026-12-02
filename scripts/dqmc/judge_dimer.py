@@ -169,13 +169,15 @@ def main():
                  f"rms {res['z_rms']:.2f}, max {res['z_max']:.1f}; shaded = $\\pm 2\\sigma$", fontsize=9.5)
     m = np.abs(WG) <= 8
     st = slice(None, None, 8)
-    rest = " of all but its lines" if rep.diagnostics.get("line_fit") else ""     # a line has no height
-    a1.fill_between(WG[m][st], rep.band["q05"][m][st], rep.band["q95"][m][st], color=FLOW, alpha=0.25, lw=0,
-                    label="flow posterior, 90% band" + rest)
-    a1.plot(WG[m][st], rep.band["q50"][m][st], color=FLOW, lw=1.3, label="flow posterior, median" + rest)
+    # the curve the figure of the report draws: the mean of the samples, which carries the whole
+    # weight (the median at each frequency does not: 0.42 of it on this dimer at beta = 8)
+    cv = rep.curve()
+    a1.fill_between(WG[m][st], cv["q05"][m][st], cv["q95"][m][st], color=FLOW, alpha=0.25, lw=0,
+                    label="flow posterior, 90% band")
+    a1.plot(WG[m][st], cv["mean"][m][st], color=FLOW, lw=1.3, label="flow posterior, mean of the samples")
     a1.plot(WG[m][st], A_vae[m][st], color=VAE, lw=1.0, label="VAE latent MAP")
     a1.plot(WG[m][st], A_me[m][st], color=ME, lw=1.0, label="MaxEnt")
-    top = 1.25 * float(max(rep.band["q95"][m].max(), A_vae[m].max()))
+    top = 1.25 * float(max(min(cv["q95"][m].max(), 4.0 * cv["mean"][m].max()), A_vae[m].max(), A_me[m].max()))
     scale = 0.92 * top / exact.weights.max()               # one scale for the exact lines and the model's
     lc, lw_ = rep.line_cells(400, 8.0)                      # zero-width lines of the posterior, if any
     on = lw_ > 1e-3

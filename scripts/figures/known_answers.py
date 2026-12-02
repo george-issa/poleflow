@@ -20,9 +20,16 @@ lines_stated_discrete_beta<beta>_errorbar<noise>.png and prints the scores.
 Error (W1) is the area between the reconstructed and the exact cumulative
 spectral weight, in units of omega; for the posterior it is taken on the mean
 of the accepted samples.
+
+The curve drawn for the model is the one `PosteriorReport.plot` draws: the mean
+of the samples, each smoothed over a quarter of what the data resolve, with its
+90% band (`PosteriorReport.curve`).  It carries the whole spectral weight.  The
+median at each frequency does not (its area was 0.24 to 0.96 here at beta = 8)
+and is not drawn.
 """
 import json
 import math
+import os
 import sys
 import time
 import warnings
@@ -65,7 +72,7 @@ def run(out, flow_path, beta, noise, samples, stated=False):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     flow = load_flow(flow_path).eval()
-    torch.set_num_threads(4)
+    torch.set_num_threads(int(os.environ.get("JUDGE_THREADS", 4)))
     rows, curves = [], {}
     for k, item in enumerate(J.make_truths(beta)):
         if stated and item["kind"] != "discrete":
@@ -92,7 +99,10 @@ def run(out, flow_path, beta, noise, samples, stated=False):
         m = np.abs(J.WG) <= row["half_range"]
         st = max(1, int(m.sum() // 3000))
         curves[f"w{k}"] = J.WG[m][::st]
-        curves[f"q{k}"] = np.stack([rep.band[q][m][::st] for q in ("q05", "q50", "q95")]).astype(np.float32)
+        c = rep.curve()
+        curves[f"q{k}"] = np.stack([c[q][m][::st] for q in ("q05", "mean", "q95")]).astype(np.float32)
+        row["area"] = {"curve": float(np.trapezoid(c["mean"], J.WG)), "maxent": float(np.trapezoid(A_me, J.WG)),
+                       "median_at_each_frequency": float(np.trapezoid(rep.band["q50"], J.WG))}
         curves[f"me{k}"] = A_me[m][::st].astype(np.float32)
         # the model's zero-width lines, if it fitted any: mean weight per cell (they have no height)
         curves[f"ln{k}"] = np.stack(rep.line_cells(400, row["half_range"]))
@@ -129,15 +139,14 @@ def draw(res, cur, kind, path):
         k = r.get("k", i)                               # the spectrum's index in the stored curves
         w, q, me, ex = cur[f"w{k}"], cur[f"q{k}"], cur[f"me{k}"], cur[f"ex{k}"]
         ln = cur[f"ln{k}"] if f"ln{k}" in cur else np.zeros((2, 1))
-        rest = " of all but its lines" if res.get("stated") else ""           # a line has no height
-        ax.fill_between(w, q[0], q[2], color=MODEL, alpha=0.25, lw=0, label="this model, 90% band" + rest)
-        ax.plot(w, q[1], color=MODEL, lw=1.4, label="this model, median" + rest)
+        ax.fill_between(w, q[0], q[2], color=MODEL, alpha=0.25, lw=0, label="this model, 90% band")
+        ax.plot(w, q[1], color=MODEL, lw=1.4, label="this model, mean of the samples")
         ax.plot(w, me, color=ME, lw=1.0, label="MaxEnt")
         if kind == "continuum":
             ax.plot(w, ex, color=INK, lw=1.4, ls="--", label="exact")
             top = 1.6 * float(ex.max())
         else:
-            # a sharp line's band can tower over everything else: cap the axis at 4x the median's peak
+            # a sharp line's band can tower over everything else: cap the axis at 4x the mean's peak
             top = 1.3 * float(max(min(q[2].max(), 4.0 * q[1].max()), me.max()))
             big = ex[1] > 2e-3
             scale = 0.92 * top / ex[1].max()             # one scale for the exact lines and the model's

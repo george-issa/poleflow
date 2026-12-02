@@ -96,16 +96,17 @@ def main():
                                     gridspec_kw={"width_ratios": [1.6, 0.8, 1.3]})
     m = np.abs(WG) <= 6
     st = slice(None, None, 4)
-    a0.fill_between(WG[m][st], rep.band["q05"][m][st], rep.band["q95"][m][st], color=FLOW, alpha=0.25, lw=0,
+    cv = rep.curve()                                        # what the figure of the report draws
+    a0.fill_between(WG[m][st], cv["q05"][m][st], cv["q95"][m][st], color=FLOW, alpha=0.25, lw=0,
                     label="flow posterior, 90% band")
-    a0.plot(WG[m][st], rep.band["q50"][m][st], color=FLOW, lw=1.5, label="flow posterior, median")
+    a0.plot(WG[m][st], cv["mean"][m][st], color=FLOW, lw=1.5, label="flow posterior, mean of the samples")
     a0.plot(WG[m][st], A_vae[m][st], color=VAE, lw=1.0, label="VAE latent MAP")
     a0.plot(WG[m][st], A_me[m][st], color=ME, lw=1.0, label="MaxEnt")
     a0.plot(WG[m][st], A_ref[m][st], color=INK, lw=1.3, ls="--",
             label="SmoQyDEAC reference (another continuation, not the truth)")
     a0.set_xlabel(r"$\omega$")
     a0.set_ylabel(r"$A(\omega)$")
-    top = float(max(rep.band["q95"][m].max(), A_me[m].max()))
+    top = float(max(cv["q95"][m].max(), A_me[m].max()))
     lc, lw_ = rep.line_cells(300, 6.0)                      # zero-width lines of the posterior, if any
     if (lw_ > 1e-3).any():
         on = lw_ > 1e-3

@@ -36,7 +36,7 @@ COPIES = (
     ("1_known_answers", "basic_spectra_examples.png",
      ("out/step3/basic_spectra_{m}/basic_gallery_b8_n0.001.png",),
      "Two examples of each basic spectrum at beta = 8, relative error bar 1e-3.",
-     "Blue: posterior median and 90% band. Grey: MaxEnt. Dashed: exact. A red title marks a spectrum where "
+     "Blue: mean of the samples and 90% band. Grey: MaxEnt. Dashed: exact. A red title marks a spectrum where "
      "MaxEnt has the lower cumulative-weight error."),
     ("1_known_answers", "act100.png", ("out/actest/{m}_n1e-3/actest.png",),
      "ACT100, the fixed test set of ACTest: its 40 fermionic spectra that are positive and normalised, at "
@@ -78,7 +78,7 @@ COPIES = (
      ("out/step3/holstein_{m}/holstein_report.png",),
      "Real DQMC bins of a Holstein model (beta = 8, 400 bins). No exact answer exists; the dashed curve is "
      "another continuation of the same data, not the truth.",
-     "Left: the posterior band and median. Middle: how well each accepted sample fits the bins (1 = as well as "
+     "Left: the mean of the samples and their band. Middle: how well each accepted sample fits the bins (1 = as well as "
      "the noise allows). Right: weight per frequency window: the posterior's 50% and 90% intervals inside the "
      "range the data alone allow (grey)."),
     ("2_real_data", "holstein_dataset.png", ("out/dqmc/holstein_dataset_{m}/holstein_dataset.png",),
@@ -92,7 +92,8 @@ COPIES = (
      "and the report warns."),
     ("2_real_data", "holstein_dataset_spectra.png",
      ("out/dqmc/holstein_dataset_{m}/holstein_dataset_spectra.png",),
-     "Spectra of the Holstein dataset: the report's median and band, SmoQyDEAC and MaxEnt on the same bins.",
+     "Spectra of the Holstein dataset: the mean of the report's samples and their band, SmoQyDEAC and MaxEnt on the "
+     "same bins.",
      "One panel per run. The title gives how well each fits the bins."),
     ("3_error_bars", "windows_the_data_resolve.png", ("out/step3/resolved_{m}/judge/resolved.png",),
      "The first table of the report, on 1096 spectra with exact weights: windows whose edges are as soft as "
@@ -259,12 +260,12 @@ def main():
     summ = K.fig(src, d1) if src.exists() else {}
     lines += ["## 1_known_answers", "",
               "Spectra with an exact answer, given noise and continued with `continue_posterior` at its "
-              "defaults (the call a user makes) and with MaxEnt on the same data. Blue: posterior median and "
-              "90% band. Grey: MaxEnt. Black: exact. Panel titles give the error of each; a red title marks a "
+              "defaults (the call a user makes) and with MaxEnt on the same data. Blue: the curve the report's "
+              "figure draws, the mean of the samples and their 90% band. Its area is the whole spectral weight. "
+              "Grey: MaxEnt. Black: exact. Panel titles give the error of each; a red title marks a "
               "spectrum where MaxEnt is the lower.", "",
-              "On line spectra the median curve is low wherever the samples disagree about a line's exact "
-              "position, and the band is clipped where it towers over the rest; the error is taken on the "
-              "cumulative weight, which has neither problem. \"Narrow lines flagged\" in a title means the "
+              "On line spectra the band is clipped where it towers over the rest; the error is taken on the "
+              "cumulative weight, which does not have this problem. \"Narrow lines flagged\" in a title means the "
               "report warned that the data favour lines narrower than the model was trained on, and states "
               "wider window intervals for them.", "",
               "| setting | lattice spectra: this model / MaxEnt | lower on | line spectra: this model / MaxEnt "
