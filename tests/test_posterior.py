@@ -416,6 +416,9 @@ def test_the_continue_command_gives_the_posterior_report_for_a_flow_checkpoint(t
         n = f["poles_omega"].shape[0]
         assert 1 <= n <= 24 and f["A_q50"].shape == f["omega"].shape == (4001,)
         assert f["chi2"].shape == (n,)
+        # the curve to draw carries the whole weight; the median at each frequency does not
+        area = lambda k: float(np.trapezoid(f[k], f["omega"]))
+        assert 0.97 < area("A_curve") < 1.005 and area("A_q50") < 0.9 * area("A_curve")
     import json
     rep = json.load(open(str(out) + ".json"))
     assert rep["n_samples"] == 24 and len(rep["windows"]) == 7

@@ -521,21 +521,46 @@ class PosteriorReport:
         q05, q95 = np.quantile(dens, [0.05, 0.95], axis=0)
         return {"mean": dens.mean(0), "q05": q05, "q95": q95}
 
+    def curve(self) -> dict:
+        r"""The spectrum to draw, on the grid of the report: ``{"mean", "q05", "q95"}``.
+
+        ``mean`` is the mean of the samples and carries the whole spectral weight (the
+        zero-width lines included).  With a resolution it is :meth:`resolved_band` at
+        :data:`FIGURE_CELLS`, what :meth:`plot` draws; without one it is ``band["mean"]``.
+
+        A quantile curve is not a spectrum.  The quantiles are taken at each frequency
+        separately, and where the samples put a narrow peak at slightly different places the
+        median at each frequency is far below the mean: the area under ``band["q50"]`` was 0.24
+        to 0.96 on the known answers at beta = 8.  Draw ``mean``; ``q05`` and ``q95`` are a band
+        around it.
+        """
+        if getattr(self, "_curve", None) is None:
+            smooth = self.resolved_band(cells=FIGURE_CELLS)
+            if smooth is None:
+                smooth = {k: np.asarray(self.band[k], float) for k in ("mean", "q05", "q95")}
+            self._curve = smooth
+        return self._curve
+
     def save(self, path) -> None:
         """Write the report to ``path`` (.npz) and ``path + ".json"``.
 
         The .json holds the resolution of the data, the window tables (``resolved_windows``:
         edges as soft as the resolution; ``windows``: sharp edges), the warnings, the
         diagnostics and the text of :meth:`summary`.
-        The .npz holds the frequency grid, the pointwise band (``A_lines``:
-        the weight of the zero-width lines per grid node), the accepted
-        pole sets (one row per sample, physical units; a half-width of zero
+        The .npz holds the frequency grid, the spectrum to draw (``A_curve``, with
+        ``A_curve_q05`` and ``A_curve_q95``: :meth:`curve`, what :meth:`plot` draws), the
+        pointwise band (``A_mean``: the mean of the samples as they are; ``A_q05`` ...
+        ``A_q95``: quantiles at each frequency, which are not spectra and do not have the
+        area of one; ``A_lines``: the weight of the zero-width lines per grid node), the
+        accepted pole sets (one row per sample, physical units; a half-width of zero
         marks a zero-width line) and their misfits.
         """
         import json
 
         p = self.poles
+        c = self.curve()
         np.savez(str(path), omega=self.omega, **{f"A_{k}": np.asarray(v) for k, v in self.band.items()},
+                 A_curve=c["mean"], A_curve_q05=c["q05"], A_curve_q95=c["q95"],
                  poles_omega=p.eps.double().numpy(), poles_gamma=p.gamma.double().numpy(),
                  residues_re=p.a.double().numpy(), residues_im=p.b.double().numpy(),
                  chi2=self.chi2, chi2_target=self.chi2_target)
@@ -588,7 +613,7 @@ class PosteriorReport:
         # the mean of the samples: it carries the whole spectral weight.  The median at each
         # frequency does not where the samples put a narrow peak at slightly different places
         # (0.42 of the weight on the Hubbard dimer at beta = 8).
-        smooth = self.resolved_band(cells=FIGURE_CELLS)
+        smooth = self.curve() if self.resolution is not None else None
         if smooth is None:
             mean = np.asarray(b["mean"], float)
             if has_lines:                          # the lines are drawn on their own axis
