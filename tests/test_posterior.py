@@ -439,7 +439,9 @@ def test_narrow_lines_are_fitted_as_zero_width_lines(tmp_path, monkeypatch):
     r = call(G, sigma, discrete=True)
     d = r.diagnostics
     assert d["line_fit"] and d["floor_factor"] == P.FLOOR_FACTOR and d["weight_on_lines"] > 0.9
-    assert d["line_shape_readings"] and d["band_table_withheld"] and d["discrete_reading"]
+    assert d["line_shape_readings"] and d["discrete_reading"]
+    # the band table (a file beside the checkpoint) is not applied to a spectrum stated to be discrete
+    assert d["band_table_withheld"] == bool(flow.meta.get("band_calibration"))
     assert any("zero-width lines" in w for w in r.warnings) and "zero-width lines" in r.summary()
     p = r.poles
     line = (p.gamma == 0) & (p.a != 0)

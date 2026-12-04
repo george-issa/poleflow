@@ -810,7 +810,8 @@ def _hungarian_pair(x0: torch.Tensor, x1: torch.Tensor) -> torch.Tensor:
 
 
 def save_flow(model: FlowPosterior, path: str, **meta) -> str:
-    torch.save({"format": "flow-1", "config": dict(model.config),
+    from .. import __version__
+    torch.save({"format": "flow-1", "poleflow_version": __version__, "config": dict(model.config),
                 "state_dict": model.state_dict(), "meta": meta}, path)
     return path
 
@@ -822,7 +823,8 @@ def load_flow(path: str, map_location="cpu") -> FlowPosterior:
     m = FlowPosterior(**ck["config"])
     m.load_state_dict(ck["state_dict"])
     m.meta = ck.get("meta", {})
-    # the band table fitted for this checkpoint, if it ships with one (posterior.band_levels)
+    # the band table fitted for this checkpoint, if it ships with one (posterior.band_levels):
+    # inside the file (scripts/step3/pack_checkpoint.py) or in a file beside it, which wins
     side = str(path) + ".bands.json"
     if os.path.exists(side):
         with open(side) as fh:

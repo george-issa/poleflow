@@ -66,10 +66,12 @@ def _load_measured(args, need_bins: bool = True, report: bool = False):
     print()
     sr = mg.check_sum_rule()
     if not sr["ok"]:
-        sys.exit(f"G(0)+G(beta) = {sr['norm']:.6f}, expected 1. "
-                 f"Try --sign-flip, or state the time grid with --endpoint. "
-                 f"Refusing to continue: a wrong convention "
-                 f"produces a confident, wrong spectrum.")
+        sys.exit(f"G(0)+G(beta) = {sr['norm']:.6f}, expected 1 within {sr.get('tolerance', 5e-3):.2g} "
+                 f"(four standard errors of the sum over the bins, at least 0.005). "
+                 f"If the sign or the time grid was read wrongly, state them: --sign-flip or "
+                 f"--no-sign-flip, --endpoint included or --endpoint missing. Otherwise this is "
+                 f"not a fermionic single-particle G of unit weight. "
+                 f"Refusing to continue: a wrong convention produces a confident, wrong spectrum.")
     return mg
 
 
@@ -91,7 +93,10 @@ def _add_bins_args(ap: argparse.ArgumentParser) -> None:
 
 
 def _is_flow_checkpoint(path: str) -> bool:
-    ck = torch.load(path, map_location="cpu", weights_only=True)
+    try:
+        ck = torch.load(path, map_location="cpu", weights_only=True)
+    except Exception:                                 # not a file torch can read
+        sys.exit(f"{path}: not a checkpoint of this package (--checkpoint).")
     return isinstance(ck, dict) and ck.get("format") == "flow-1"
 
 
@@ -125,7 +130,7 @@ def _continue_posterior(args) -> None:
                             n_samples=args.samples or 200, omega=omega, discrete=args.discrete,
                             positive=True if args.positive else None,
                             firm=False if args.no_second_fit else None,
-                            edges=args.edges,
+                            edges=args.edges, sigma_floor=args.sigma_floor,
                             generator=torch.Generator().manual_seed(args.seed))
     print(rep.summary())
     if args.out:
@@ -514,7 +519,13 @@ def cmd_info(args) -> None:
 
     ck = load_checkpoint(args.checkpoint)
     # checkpoints written before the package was renamed carry the version under the old name
-    print(f"format {ck.get('format')}  poleflow {ck.get('poleflow_version') or ck.get('spevae_version')}")
+    version = ck.get("poleflow_version") or ck.get("spevae_version")
+    print(f"format {ck.get('format')}" + (f"  written by poleflow {version}" if version else ""))
+    if ck.get("format") == "flow-1":
+        side = str(args.checkpoint) + ".bands.json"
+        inside = bool((ck.get("meta") or {}).get("band_calibration"))
+        print("band table: " + ("in the checkpoint" if inside else f"{side}" if os.path.exists(side)
+                                else f"none ({side} not found): sharp-window intervals are plain sample quantiles"))
     print("config:")
     for k, v in ck.get("config", {}).items():
         print(f"  {k:>22} = {v}")
@@ -549,6 +560,10 @@ def cmd_eval(args) -> None:
 
 
 def main(argv=None) -> None:
+    try:                                             # a batch job shows its progress as it goes
+        sys.stdout.reconfigure(line_buffering=True)
+    except (AttributeError, ValueError):
+        pass
     ap = argparse.ArgumentParser(
         prog="poleflow",
         description="Analytic continuation of imaginary-time Green's functions "
@@ -565,10 +580,11 @@ def main(argv=None) -> None:
                        "its interval next to what the data alone allow, and "
                        "warnings.")
     _add_bins_args(c)
-    c.add_argument("--checkpoint", required=True, help="trained model (.pt)")
+    c.add_argument("--checkpoint", required=True,
+                   help="trained model (.pt).  A flow checkpoint may come with a band table, "
+                        "<checkpoint>.bands.json: keep the two files together")
     c.add_argument("--samples", type=int, default=200,
-                   help="samples for the uncertainty band (latent-variable "
-                        "model: 0 = mean only)")
+                   help="samples the intervals are formed from (default 200)")
     c.add_argument("--seed", type=int, default=0,
                    help="seed of the posterior samples (flow checkpoints)")
     c.add_argument("--discrete", action="store_true",
@@ -590,29 +606,43 @@ def main(argv=None) -> None:
                    help="edges of the frequency windows of the report's main table, ascending "
                         "(default: chosen from the resolution of the data).  Each edge is as "
                         "soft as the data resolve at its frequency (flow checkpoints)")
-    c.add_argument("--refine", action="store_true",
-                   help="refine the latent code against this dataset first")
-    c.add_argument("--refine-steps", type=int, default=2000)
-    c.add_argument("--consolidate", action="store_true",
-                   help="merge sub-resolution poles and refit the survivors "
-                        "directly to the data (chi2 delta printed)")
-    c.add_argument("--resolution", type=float, default=None,
-                   help="merge scale in physical omega (default pi/beta)")
-    c.add_argument("--refit-steps", type=int, default=4000)
-    c.add_argument("--refit-positivity", type=float, default=1.0,
-                   help="positivity pressure in the consolidation refit "
-                        "(0 disables)")
-    c.add_argument("--ph-symmetric", action="store_true",
-                   help="mirror-constrained refit: A(w) = A(-w) identically; "
-                        "for half-filled / PH-symmetric data only")
-    c.add_argument("--omega-min", type=float, default=-10.0)
-    c.add_argument("--omega-max", type=float, default=10.0)
+    c.add_argument("--sigma-floor", type=float, default=None, metavar="REL",
+                   help="floor on the error bars, relative to the largest |G|: for systematic "
+                        "errors that are not in the bins, such as the Trotter error of DQMC "
+                        "(flow checkpoints)")
+    c.add_argument("--omega-min", type=float, default=-10.0,
+                   help="lower end of the frequency grid of the saved curves (default -10).  The "
+                        "window tables do not depend on the grid")
+    c.add_argument("--omega-max", type=float, default=10.0,
+                   help="upper end of that grid (default 10).  Widen it if the spectrum reaches "
+                        "further: the area of the saved curve is the weight inside the grid")
     c.add_argument("--n-omega", type=int, default=None,
-                   help="points of the output grid (default 801; 4001 for a "
-                        "flow checkpoint, whose lines can be narrow)")
-    c.add_argument("--min-eigenvalue", type=float, default=0.0)
-    c.add_argument("--out", default=None, help="write result to this .npz")
-    c.add_argument("--figure", default=None, help="save A(omega) + G(tau) figure")
+                   help="points of that grid (default 4001)")
+    c.add_argument("--min-eigenvalue", type=float, default=0.0,
+                   help="floor on the eigenvalues of the correlation matrix of the bins "
+                        "(default 1e-10 for a flow checkpoint)")
+    c.add_argument("--out", default=None,
+                   help="write the report to this .npz, and its tables to the same name + .json")
+    c.add_argument("--figure", default=None,
+                   help="save the figure of the report: the spectrum with its band, the misfit "
+                        "of the samples and the two window tables")
+    old = c.add_argument_group("latent-variable checkpoints only (the earlier model; these do "
+                               "nothing with a flow checkpoint)")
+    old.add_argument("--refine", action="store_true",
+                     help="refine the latent code against this dataset first")
+    old.add_argument("--refine-steps", type=int, default=2000)
+    old.add_argument("--consolidate", action="store_true",
+                     help="merge sub-resolution poles and refit the survivors "
+                          "directly to the data (chi2 delta printed)")
+    old.add_argument("--resolution", type=float, default=None,
+                     help="merge scale of --consolidate in omega (default pi/beta)")
+    old.add_argument("--refit-steps", type=int, default=4000)
+    old.add_argument("--refit-positivity", type=float, default=1.0,
+                     help="positivity pressure in the consolidation refit "
+                          "(0 disables)")
+    old.add_argument("--ph-symmetric", action="store_true",
+                     help="mirror-constrained refit: A(w) = A(-w) identically; "
+                          "for half-filled / PH-symmetric data only")
     c.set_defaults(func=cmd_continue)
 
     f = sub.add_parser("finetune", help="Stage 2: adapt a checkpoint to one cell")

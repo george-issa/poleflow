@@ -305,16 +305,25 @@ class MeasuredGreens:
     def check_sum_rule(self, tol: float = 5e-3) -> dict:
         r"""Verify :math:`G(0) + G(\beta) = 1` and report the deviation.
 
-        Returns a dict with ``norm``, ``deviation`` and ``ok``.  A large
-        deviation almost always means a sign-convention or endpoint problem
-        rather than bad data -- see the module docstring.
+        Returns a dict with ``norm``, ``deviation``, ``tolerance`` and ``ok``.
+        A large deviation almost always means a sign-convention or endpoint
+        problem rather than bad data -- see the module docstring.
+
+        The sum is allowed ``tol``, or four standard errors of the sum over
+        the bins where that is more (never more than 0.1).  In DQMC the sum is
+        1 in every bin and the standard error is zero; where the two ends
+        carry independent noise the mean of the sum scatters around 1 by that
+        error, and a fixed tolerance would refuse valid data.
         """
         if not self.includes_endpoints:
             return {"norm": float("nan"), "deviation": float("nan"), "ok": False,
                     "note": "grid excludes tau=beta; norm not directly readable"}
         norm = float((self.mean[0] + self.mean[-1]).item())
-        return {"norm": norm, "deviation": abs(norm - 1.0),
-                "ok": abs(norm - 1.0) < tol}
+        s = (self.bins[:, 0] + self.bins[:, -1]).double()
+        se = float(s.std(unbiased=True)) / math.sqrt(len(s)) if len(s) > 1 else 0.0
+        tolerance = min(max(tol, 4.0 * se), max(tol, 0.1))
+        return {"norm": norm, "deviation": abs(norm - 1.0), "tolerance": tolerance,
+                "standard_error": se, "ok": abs(norm - 1.0) < tolerance}
 
     def summary(self, min_eigenvalue: float = 0.0, held_out: bool = False) -> str:
         """The bins in a few lines.  With ``held_out`` the misfit line is the one the posterior
@@ -340,13 +349,16 @@ class MeasuredGreens:
             f"  G(beta)   : {float(self.mean[-1]):.6f} +- {float(self.sigma[-1]):.2e}"
             f"{'   (appended as 1 - G(0): the bins stop at beta - dtau)' if self.meta.get('endpoint_appended') else ''}\n"
             f"  sum rule  : G(0)+G(beta) = {sr['norm']:.6f} "
-            f"({'ok' if sr['ok'] else 'CHECK CONVENTION'})\n"
+            f"({'ok' if sr['ok'] else 'CHECK CONVENTION'})"
+            f"{'   (the file holds -G: the sign was changed)' if self.meta.get('sign_flip') else ''}\n"
             f"  noise     : sigma(beta/2) = {float(self.sigma[self.n_tau//2]):.2e} "
             f"per bin, {float(self.sigma_mean[self.n_tau//2]):.2e} on the mean\n"
             f"{misfit}"
             f"  bins/slices: {self.n_bins}/{self.n_independent}"
-            f"{'   *** N_bins <= L_tau: raise min_eigenvalue ***' if self.n_bins <= self.n_independent and not held_out else ''}\n"
-            f"  reference : {'yes' if self.reference is not None else 'none'}"
+            f"{'   (the slice at beta follows from the one at 0 and is not counted)' if self.includes_endpoints else ''}"
+            f"{'   *** N_bins <= L_tau: raise min_eigenvalue ***' if self.n_bins <= self.n_independent and not held_out else ''}"
+            + ("\n  reference : a spectrum from another method came with the data"
+               if self.reference is not None else "")
         )
 
 
@@ -402,12 +414,12 @@ def from_bins(
         raise ValueError(f"beta must be a positive number, got {beta:g}")
     b = torch.as_tensor(np.asarray(bins), dtype=dtype)
     if b.ndim == 2 and b.shape[0] < 2:
-        raise ValueError(f"the bins hold {b.shape[0]} row: at least two bins are needed for error bars "
+        raise ValueError(f"the bins hold {b.shape[0]} row: at least 4 bins are needed for error bars "
                          "(one row per bin, one column per time slice)")
     if b.ndim == 2 and not bool(torch.isfinite(b).all()):
         bad = (~torch.isfinite(b)).nonzero()
         raise ValueError(f"the bins hold {len(bad)} values that are not finite numbers (the first "
-                         f"in bin {int(bad[0, 0])}, time slice {int(bad[0, 1])})")
+                         f"in row {int(bad[0, 0]) + 1}, column {int(bad[0, 1]) + 1} of the data)")
     if sign_flip is None:
         norm = float((b[:, 0] + b[:, -1]).mean())
         sign_flip = abs(-norm - 1.0) < abs(norm - 1.0)
@@ -501,7 +513,11 @@ def read_text_bins(path: str, beta: float, sign_flip: bool | None = None,
     :func:`from_bins`); plain-text dumps come in both, and a wrong guess produces
     a confident, wrong spectrum rather than an error.
     """
-    data = np.loadtxt(path)
+    try:
+        data = np.loadtxt(path)
+    except ValueError as e:
+        raise ValueError("the file is not a table of numbers separated by spaces or tabs, one row per bin "
+                         f"({e}). Lines that start with # are skipped; commas are not read.") from None
     if data.ndim == 1:
         data = data[None, :]
     return from_bins(data, beta, label=path, sign_flip=sign_flip, **kw)
@@ -592,8 +608,9 @@ def bin_statistics(bins: torch.Tensor) -> dict:
     :math:`\beta = 8` the bins of 85% of the time slices have an excess
     kurtosis above 3 (median 28), blocks of 25 bins differ from the full mean
     by 6 of their own error bars, and the 90% intervals from subsets of the
-    bins hold the exact weight 0.62 to 0.98 of the time in the
-    resolution-matched windows and 0.57 to 0.95 in sharp ones; at
+    bins hold the exact weight 0.67 to 0.98 of the time in the
+    resolution-matched windows and 0.57 to 0.76 in sharp ones (0.62 to 0.89
+    and 0.60 to 0.95 when the spectrum is stated to be discrete); at
     :math:`\beta = 2` and on the Holstein cell it is 2 to 15% of the slices.
 
     Returns, over the time slices that have any variance: ``heavy_share`` (the

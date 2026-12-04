@@ -81,7 +81,7 @@ def test_values_that_are_not_numbers_are_refused_with_their_place(tmp_path):
     bins[3, 10] = np.nan
     path = tmp_path / "bins.txt"
     np.savetxt(path, bins)
-    with pytest.raises(ValueError, match="not finite numbers.*bin 3, time slice 10"):
+    with pytest.raises(ValueError, match="not finite numbers.*row 4, column 11"):
         read_text_bins(str(path), BETA)
 
 
@@ -121,6 +121,31 @@ def test_the_command_reads_a_file_that_stops_before_beta_and_refuses_a_spin_summ
             from_bins(bins, beta)
 
 
+def test_the_sum_rule_allows_the_scatter_of_independent_noise_at_the_two_ends(tmp_path):
+    """In DQMC the sum is 1 in every bin.  With independent noise at tau = 0 and beta the mean of
+    the sum scatters around 1 by its standard error, and that is not a wrong convention."""
+    import argparse
+    from poleflow.cli import _load_measured
+    refused = 0
+    for seed in range(20):
+        bins = make_bins(noise=0.1, seed=seed, exact_sum_rule=False)          # 0.005 on the mean
+        sr = from_bins(bins, BETA, endpoint="included").check_sum_rule()
+        assert sr["tolerance"] > 5e-3 and sr["standard_error"] > 1e-3
+        refused += not sr["ok"]
+    assert refused <= 1                                                        # four standard errors
+    path = tmp_path / "noisy.txt"
+    np.savetxt(path, make_bins(noise=0.1, seed=3, exact_sum_rule=False))
+    _load_measured(argparse.Namespace(bins=str(path), beta=BETA, sign_flip=None, endpoint="included"))
+    exact = from_bins(make_bins(), BETA).check_sum_rule()                      # exact in every bin: as before
+    assert exact["ok"] and exact["tolerance"] == 5e-3
+    for wrong in (2.0, 1.2, 0.5):                                             # still refused, whatever the noise
+        mg = from_bins(wrong * make_bins(noise=0.1, exact_sum_rule=False), BETA, endpoint="included", sign_flip=False)
+        assert not mg.check_sum_rule()["ok"]
+    with pytest.raises(ValueError, match="not a table of numbers"):
+        (tmp_path / "commas.txt").write_text("0.5,0.3,0.5\n0.5,0.3,0.5\n")
+        read_text_bins(str(tmp_path / "commas.txt"), BETA)
+
+
 def test_edges_and_too_few_bins_are_refused_before_anything_is_fitted():
     from poleflow.posterior import continue_measured, continue_posterior
     from poleflow.resolution import check_edges
@@ -134,7 +159,7 @@ def test_edges_and_too_few_bins_are_refused_before_anything_is_fitted():
         continue_posterior(None, mg.mean, mg.x, BETA, mg.sigma_mean, edges=[1.0, -1.0])
     with pytest.raises(ValueError, match="3 bins are too few for error bars"):
         continue_measured(None, from_bins(bins[:3], BETA))
-    with pytest.raises(ValueError, match="at least two bins"):
+    with pytest.raises(ValueError, match="at least 4 bins"):
         from_bins(bins[:1], BETA)
     assert from_bins(bins, np.array(BETA)).beta == BETA             # a 0-d array is a number
 

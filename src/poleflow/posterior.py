@@ -180,8 +180,13 @@ HEAVY_BINS_SHARE = 0.25
 #: What the report says about the posterior intervals of the resolution-matched windows.  They
 #: are plain sample quantiles: a table fitted on draws of the prior would narrow them, and on
 #: spectra unlike the prior the narrowed ones hold too rarely (TRAINING.md (xxxix)).
+#: The numbers are those of the main judge by family of spectra and by setting, at the defaults
+#: (the intervals span the two fits wherever a second one is made) and with the first fit alone.
 RESOLVED_INTERVALS_NOTE = ("sample quantiles; on spectra with exact answers the 5-95% interval held the "
-                           "exact weight 0.94 to 0.97 of the time, 0.89 to 1.00 in single settings")
+                           "exact weight 0.96 to 0.99 of the time, 0.94 to 1.00 in single settings")
+RESOLVED_INTERVALS_NOTE_ONE_FIT = ("sample quantiles of one fit; on spectra with exact answers the 5-95% "
+                                   "interval held the exact weight 0.94 to 0.97 of the time, 0.89 to 1.00 "
+                                   "in single settings")
 #: Accuracy of the range the data alone allow: it is computed for a measure on a frequency grid.
 #: A posterior interval is said to contradict the data only when it is outside by more than this
 #: (the largest distance of an exact weight from the range, over all judges, is 4e-5).
@@ -454,7 +459,10 @@ class PosteriorReport:
                    + " (it was calibrated on spectra without them)")
         else:
             how = ("  intervals: plain sample quantiles, not calibrated (measured conservative: a "
-                   "90% window interval holds the truth about 93-96% of the time)")
+                   "90% window interval holds the truth about 93-96% of the time)"
+                   + ("; no band table came with this checkpoint (the file <checkpoint>.bands.json), so "
+                      "these are not the intervals the documented tests describe"
+                      if self.diagnostics.get("band_table_missing") else ""))
         if not self.resolved:
             lines.append(how)
         if self.resolved:
@@ -480,21 +488,24 @@ class PosteriorReport:
                          "second adds the prior"
                          + (" (calibrated on held-out draws of it)"
                             if self.diagnostics.get("resolved_band_calibrated") else
-                            f" ({RESOLVED_INTERVALS_NOTE})"))
+                            f" ({RESOLVED_INTERVALS_NOTE if self.diagnostics.get('second_fit_asked', True) else RESOLVED_INTERVALS_NOTE_ONE_FIT})"))
         if self.windows:
             if self.resolved:
                 lines.append("  weight per window with sharp edges. The data do not fix on which side of a "
                              "sharp edge weight near it sits: these intervals rest on the prior, and are too "
                              "narrow for a spectrum with more structure than it holds (many close lines).")
                 lines.append(how)
+            d = self.diagnostics
+            on_lines = (f"{d.get('weight_on_lines_mean', d.get('weight_on_lines', 0.0)):.0%} "
+                        f"(mean over the samples; {d.get('weight_on_lines', 0.0):.0%} in the median sample)")
             if self.diagnostics.get("discrete_reading"):
                 lines.append("  the spectrum was stated to be discrete: "
-                             + (f"{self.diagnostics.get('weight_on_lines', 0.0):.0%} of the weight is on "
+                             + (f"{on_lines} of the weight is on "
                                 "zero-width lines, and " if self.diagnostics.get("line_fit") else "")
                              + "the window intervals span both readings of every other pole, as fitted and "
                                "as one sharp line within its half-width")
             elif self.diagnostics.get("line_fit"):
-                lines.append(f"  {self.diagnostics.get('weight_on_lines', 0.0):.0%} of the weight is on "
+                lines.append(f"  {on_lines} of the weight is on "
                              "zero-width lines, fitted because peaks of the model's minimum width do not "
                              "reach the data")
             elif self.diagnostics.get("line_shape_readings"):
@@ -618,14 +629,29 @@ class PosteriorReport:
                  residues_re=p.a.double().numpy(), residues_im=p.b.double().numpy(),
                  chi2=self.chi2, chi2_target=self.chi2_target)
         plain = (int, float, str, bool, dict, list, tuple, type(None))
+
+        def strict(v):                           # NaN and infinities are not JSON: null, "inf", "-inf"
+            if isinstance(v, dict):
+                return {str(k): strict(x) for k, x in v.items()}
+            if isinstance(v, (list, tuple)):
+                return [strict(x) for x in v]
+            if isinstance(v, (float, np.floating)):
+                v = float(v)
+                return v if math.isfinite(v) else (None if v != v else ("inf" if v > 0 else "-inf"))
+            if isinstance(v, np.integer):
+                return int(v)
+            if isinstance(v, np.ndarray):
+                return strict(v.tolist())
+            return v
+
         with open(str(path) + ".json", "w") as fh:
-            json.dump({"n_samples": self.n_samples, "n_accepted": self.n_accepted,
+            json.dump(strict({"n_samples": self.n_samples, "n_accepted": self.n_accepted,
                        "chi2_over_target_median": float(np.median(self.chi2) / self.chi2_target),
                        "prior": self.prior, "warnings": self.warnings,
                        "resolution": self.resolution.describe() if self.resolution is not None else None,
                        "resolved_windows": self.resolved, "windows": self.windows,
                        "diagnostics": {k: v for k, v in self.diagnostics.items() if isinstance(v, plain)},
-                       "summary": self.summary()}, fh, indent=1, default=float)
+                       "summary": self.summary()}), fh, indent=1, default=float, allow_nan=False)
 
     def plot(self, path, title: str | None = None, omega_max: float | None = None) -> None:
         """Draw the report: the band of A(omega), the misfit of the samples, the window weights."""
@@ -1028,9 +1054,11 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                 f"a few bins carry the variance (a single bin up to "
                 f"{bin_stats['largest_bin_share']:.0%} of it). Error bars taken from such bins are "
                 "unreliable and tend to be too small, and so are the intervals of this report. On DQMC "
-                "runs like this, continued from 25 to 200 bins, the stated 90% intervals held the exact "
-                "weight 0.62 to 0.98 of the time in the first table and 0.57 to 0.95 with sharp edges; "
-                "the range from the data alone held it in every window. "
+                "runs like this, continued from 25 to 200 bins, the 90% intervals held the exact "
+                + ("weight 0.62 to 0.89 of the time in the first table and 0.60 to 0.95 with sharp edges "
+                   "(stated to be discrete, as here); " if discrete else
+                   "weight 0.67 to 0.98 of the time in the first table and 0.57 to 0.76 with sharp edges; ")
+                + "the range from the data alone held it in every window. "
                 f"This run has {bin_stats['n_bins']}; more bins, or longer ones, are the remedy.")
         elif bin_stats["n_bins"] < 16:
             warnings.append(f"{bin_stats['n_bins']} bins are too few to check whether the bins are near "
@@ -1068,7 +1096,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         warnings.append(f"the accepted samples use all {flow.P} pole slots; the spectrum may need "
                         "more structure than the model can place.")
     is_line = sel.gamma == 0
-    on_lines = float(((sel.a.double() * is_line).sum(-1) / sel.a.double().sum(-1).clamp_min(1e-300)).median())
+    share_on_lines = (sel.a.double() * is_line).sum(-1) / sel.a.double().sum(-1).clamp_min(1e-300)
+    on_lines = float(share_on_lines.median())
     at_floor = weight_at_width_floor(torch.where(is_line, torch.zeros_like(sel.a), sel.a), sel.gamma, gmin_fit)
     # what the data resolve (poleflow.resolution): the windows the report leads with, and the
     # scale against which a feature at the model's minimum width is read
@@ -1146,14 +1175,16 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     if rel_stat < 1e-4 and not sigma_floor:
         warnings.append(f"statistical error bars are {rel_stat:.0e} relative. Systematic errors "
                         "(the Trotter error of DQMC, of order dtau^2) are usually larger than "
-                        "that and are not in the error bars; consider sigma_floor.")
+                        "that and are not in the error bars; consider a floor on the relative error bar "
+                        "(--sigma-floor on the command line, sigma_floor= in Python).")
     rel = float((sigma / G.abs().amax()).median())
     lo_n, hi_n = recipe.get("noise_lo", 3e-5), recipe.get("noise_hi", 3e-2)
-    if not lo_n * 0.5 <= rel <= hi_n * 2.0:
+    if not lo_n * 0.9 <= rel <= hi_n * 1.1:
         warnings.append(f"relative error bar {rel:.1e} is outside the range this checkpoint was "
                         f"trained on ({lo_n:g} to {hi_n:g}).")
     betas = recipe.get("beta_choices") or [8.0]
-    if not min(betas) * 0.45 <= float(beta) <= max(betas) * 2.2:
+    one = len(set(betas)) == 1                      # a checkpoint trained at a single beta
+    if not min(betas) * (0.45 if one else 0.99) <= float(beta) <= max(betas) * (2.2 if one else 1.01):
         warnings.append(f"beta = {beta:g} is outside the range this checkpoint was trained on "
                         f"({min(betas):g} to {max(betas):g}).")
     # the time grid: the flow reads one token per slice and has seen grids up to max_ntau slices
@@ -1267,8 +1298,9 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         if none:
             warnings.append(f"no non-negative spectrum fits these data within {problem.box_sigma:.2g} error bars "
                             f"({none} of {n_rows} {what}): the error bars are too small for the "
-                            "data (few bins, or bins far from Gaussian), or this is not a fermionic "
-                            "single-particle G. The intervals of this report rest on those error bars.")
+                            "data (few bins, or bins far from Gaussian), or beta or the time grid is not "
+                            "that of the data, or this is not a fermionic single-particle G. The intervals "
+                            "of this report rest on those error bars.")
         if unsolved - none > 0:
             warnings.append(f"the range the data alone allow could not be computed for {unsolved - none} "
                             f"of {n_rows} {what} (the linear program did not finish); "
@@ -1393,10 +1425,13 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                      "n_poles_median": float(n_pres.float().median()),
                      "weight_at_width_floor": at_floor, "floor_factor": factor,
                      "floor_follow": bool(FLOOR_FOLLOW and factor != 1.0), **floor_diag,
-                     "line_fit": bool(is_line.any()), "weight_on_lines": on_lines, **line_diag,
+                     "line_fit": bool(is_line.any()), "weight_on_lines": on_lines,
+                     "weight_on_lines_mean": float(share_on_lines.mean()), **line_diag,
                      "window_interval_floor": rel_stat if bool(is_line.any()) else 0.0,
                      "relative_error_bar": rel_stat, "sigma_floor": sigma_floor,
                      "bootstrap_redraw": bins is not None, "band_calibrated": bool(table),
+                     "band_table_missing": isinstance(band_calibration, str) and not table,
+                     "second_fit_asked": bool(FIRM_FIT if firm is None else firm),
                      "band_table_withheld": withheld, "line_shape_readings": bool(line_shape),
                      "discrete_reading": bool(discrete),
                      "weight_on_narrow_poles": narrow_share,
