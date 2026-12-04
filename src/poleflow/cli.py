@@ -123,6 +123,8 @@ def _continue_posterior(args) -> None:
     omega = np.linspace(args.omega_min, args.omega_max, args.n_omega or 4001)
     rep = continue_measured(flow, mg, min_eigenvalue=args.min_eigenvalue or 1e-10,
                             n_samples=args.samples or 200, omega=omega, discrete=args.discrete,
+                            positive=True if args.positive else None,
+                            firm=False if args.no_second_fit else None,
                             edges=args.edges,
                             generator=torch.Generator().manual_seed(args.seed))
     print(rep.summary())
@@ -575,6 +577,15 @@ def main(argv=None) -> None:
                         "are then fitted as zero-width lines, and the window intervals of the "
                         "posterior report allow every other feature to be one sharp line "
                         "(flow checkpoints)")
+    c.add_argument("--positive", action="store_true",
+                   help="fit the samples once more in a form that cannot go negative and report "
+                        "those.  For spectra of a few lines or narrow peaks; a broad peak "
+                        "narrower than the data resolve is then drawn as a few sharp ones "
+                        "(flow checkpoints)")
+    c.add_argument("--no-second-fit", action="store_true",
+                   help="report the first fit alone.  By default, where no narrow features are "
+                        "flagged, every sample is fitted a second time, held more firmly to the "
+                        "proposal of the flow, which takes about twice as long (flow checkpoints)")
     c.add_argument("--edges", type=float, nargs="+", default=None, metavar="OMEGA",
                    help="edges of the frequency windows of the report's main table, ascending "
                         "(default: chosen from the resolution of the data).  Each edge is as "

@@ -89,6 +89,135 @@ def test_posterior_report_on_the_reference_flow():
     assert "posterior from" in rep.summary() and not rep.warnings
 
 
+def test_the_positive_fit_reports_samples_that_are_nowhere_negative():
+    path = "out/flow/F_60k.pt"
+    if not os.path.exists(path):
+        pytest.skip("reference flow checkpoint not present")
+    from poleflow.models.flow import load_flow, negative_weight
+    from poleflow.physics.poles import PoleSet
+    flow = load_flow(path).eval()
+    inst = C.draw(C.realize("lorentz pair"), 1e-3, 7)
+    kw = dict(n_samples=48, bounds=False, firm=False)
+    off = continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, positive=False,
+                             generator=torch.Generator().manual_seed(1), **kw)
+    on = continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, positive=True,
+                            generator=torch.Generator().manual_seed(1), **kw)
+    # without it: the first fit, as it always was, and the summary says what its samples are
+    assert "positive_fit" not in off.diagnostics and "second_fit" not in off.windows[0]
+    assert "not held positive" in off.summary()
+    assert off.diagnostics["negative_weight"]["largest"] >= 0.0
+    # with it: the samples fit the data and are positive
+    d = on.diagnostics
+    assert d["positive_fit"] and d["positive_accepted"] >= 0.9 and on.n_accepted >= 40
+    assert 0.8 < np.median(on.chi2) < 1.2
+    p = on.poles
+    dip = negative_weight(PoleSet(p.eps.double() * 8.0, p.gamma.double() * 8.0, p.a.double(), p.b.double()))
+    assert float((dip / p.a.double().sum(-1)).max()) <= 0.01            # POSITIVE_LARGEST_DIP
+    assert d["negative_weight"]["samples_without"] >= 0.8 and "nowhere negative" in on.summary()
+    assert abs(sum(w["mean"] for w in on.windows) - 1.0) < 1e-6
+    # every interval spans the positive samples and the samples of the first fit, so none is
+    # narrower than without the positive fit
+    for w, w0 in zip(list(on.windows) + list(on.resolved), list(off.windows) + list(off.resolved)):
+        a, b = w["second_fit"], w["first_fit"]
+        assert w["q05"] <= max(min(a[0], b[0]), 0.0) + 1e-12 and w["q95"] >= max(a[3], b[3]) - 1e-12
+        assert w["q25"] <= max(min(a[1], b[1]), 0.0) + 1e-12 and w["q75"] >= max(a[2], b[2]) - 1e-12
+        assert w["window"] == w0["window"]
+        assert w["q05"] <= w0["q05"] and w["q25"] <= w0["q25"] and w["q75"] >= w0["q75"] and w["q95"] >= w0["q95"]
+    assert (on.band["q05"] <= np.maximum(off.band["q05"], 0.0) + 1e-12).all()
+    assert (on.band["q95"] >= off.band["q95"] - 1e-12).all() and (on.band["q05"] >= 0.0).all()
+    assert on.diagnostics["first_fit_accepted"] == off.n_accepted
+    want = _true_window_weights(inst.truth, 8.0)
+    assert sum(w["q05"] - 0.05 <= t <= w["q95"] + 0.05 for w, t in zip(on.windows, want)) >= 6
+
+
+def test_the_positive_fit_is_made_where_narrow_features_are_flagged_and_not_elsewhere():
+    path = next((p for p in ("out/step3/F3_60k_s1.pt", "out/flow/F_60k.pt") if os.path.exists(p)), None)
+    if path is None:
+        pytest.skip("no flow checkpoint present")
+    from poleflow.models.flow import load_flow
+    flow = load_flow(path).eval()
+    with pytest.raises(ValueError, match="positive="):
+        inst = C.draw(C.realize("lorentz pair"), 1e-3, 7)
+        continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, n_samples=8, bounds=False,
+                           positive="always")
+    # a broad spectrum: nothing flagged, the first fit is the report
+    kw = dict(n_samples=32, bounds=False, firm=False)
+    off = continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, positive=False,
+                             generator=torch.Generator().manual_seed(1), **kw)
+    auto = continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, positive="auto",
+                              generator=torch.Generator().manual_seed(1), **kw)
+    assert auto.diagnostics["positive_auto"] is False and "positive_fit" not in auto.diagnostics
+    np.testing.assert_allclose(auto.band["mean"], off.band["mean"])
+    assert [w["q95"] for w in auto.windows] == [w["q95"] for w in off.windows]
+    assert "where narrow features are flagged, and none are" in auto.summary()
+    # two exact lines at omega = +-1 (a Hubbard atom, U = 2): flagged, so the positive fit is made
+    beta = 8.0
+    x = torch.linspace(0.0, 1.0, 65)
+    e = torch.tensor([-1.0, 1.0], dtype=torch.float64) * beta
+    G = (0.5 * torch.exp(-x.double()[:, None] * e) / (1.0 + torch.exp(-e))).sum(-1).float()
+    sigma = torch.full_like(G, 1e-4 * float(G.max()))
+    G = G + sigma * torch.randn(65, generator=torch.Generator().manual_seed(5))
+    off = continue_posterior(flow, G, x, beta, sigma, positive=False, generator=torch.Generator().manual_seed(2), **kw)
+    auto = continue_posterior(flow, G, x, beta, sigma, positive="auto", generator=torch.Generator().manual_seed(2), **kw)
+    d = auto.diagnostics
+    assert d["positive_auto"] is True and "positive_accepted" in d
+    assert d["line_shape_readings"] == off.diagnostics["line_shape_readings"]      # the flags are the first fit's
+    assert auto.warnings == off.warnings
+    if d["positive_fit"]:
+        assert d["negative_weight"]["largest"] <= 0.01 + 1e-12
+        assert d["negative_weight"]["largest"] < off.diagnostics["negative_weight"]["largest"]
+        assert "nowhere negative" in auto.summary()
+    for w, w0 in zip(list(auto.windows) + list(auto.resolved), list(off.windows) + list(off.resolved)):
+        assert w["q05"] <= w0["q05"] + 1e-12 and w["q95"] >= w0["q95"] - 1e-12   # never narrower
+
+
+def test_the_firmer_second_fit_is_made_where_no_narrow_features_are_flagged():
+    path = next((p for p in ("out/step3/F3_60k_s1.pt", "out/flow/F_60k.pt") if os.path.exists(p)), None)
+    if path is None:
+        pytest.skip("no flow checkpoint present")
+    from poleflow.models.flow import load_flow
+    flow = load_flow(path).eval()
+    inst = C.draw(C.realize("lorentz pair"), 1e-3, 7)
+    kw = dict(n_samples=32, bounds=False)
+    with pytest.raises(ValueError, match="firm="):
+        continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, n_samples=8, bounds=False,
+                           firm="always")
+    # a broad spectrum: nothing flagged, so the default makes the second fit
+    off = continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, firm=False,
+                             generator=torch.Generator().manual_seed(1), **kw)
+    on = continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr,
+                            generator=torch.Generator().manual_seed(1), **kw)
+    assert "firm_fit" not in off.diagnostics and "second_fit" not in off.windows[0]
+    assert "firmer" not in off.summary()
+    d = on.diagnostics
+    assert d["firm_fit"] and d["firm_share"] >= 0.5 and d["firm_tethers"] == [100.0]
+    assert "positive_fit" not in d and "firmer" in on.summary()
+    assert on.n_accepted == off.n_accepted == d["first_fit_accepted"]
+    assert 0.8 < np.median(on.chi2) < 1.2                              # the reported samples fit the data
+    assert abs(sum(w["mean"] for w in on.windows) - 1.0) < 1e-6
+    assert not np.allclose(on.band["mean"], off.band["mean"])
+    # every interval spans both fits: none is narrower than without the second fit
+    for w, w0 in zip(list(on.windows) + list(on.resolved), list(off.windows) + list(off.resolved)):
+        a, b = w["second_fit"], w["first_fit"]
+        assert w["window"] == w0["window"]
+        assert w["q05"] <= max(min(a[0], b[0]), 0.0) + 1e-12 and w["q95"] >= max(a[3], b[3]) - 1e-12
+        assert w["q05"] <= w0["q05"] and w["q25"] <= w0["q25"] and w["q75"] >= w0["q75"] and w["q95"] >= w0["q95"]
+    assert (on.band["q95"] >= off.band["q95"] - 1e-12).all()
+    assert on.warnings == off.warnings                                 # the flags are the first fit's
+    # two exact lines: narrow features are flagged, the second fit is not made
+    beta = 8.0
+    x = torch.linspace(0.0, 1.0, 65)
+    e = torch.tensor([-1.0, 1.0], dtype=torch.float64) * beta
+    G = (0.5 * torch.exp(-x.double()[:, None] * e) / (1.0 + torch.exp(-e))).sum(-1).float()
+    sigma = torch.full_like(G, 1e-4 * float(G.max()))
+    G = G + sigma * torch.randn(65, generator=torch.Generator().manual_seed(5))
+    off = continue_posterior(flow, G, x, beta, sigma, firm=False, generator=torch.Generator().manual_seed(2), **kw)
+    auto = continue_posterior(flow, G, x, beta, sigma, generator=torch.Generator().manual_seed(2), **kw)
+    assert not auto.diagnostics.get("firm_fit") and "firmer" not in auto.summary()
+    np.testing.assert_allclose(auto.band["mean"], off.band["mean"])
+    assert [w["q95"] for w in auto.windows] == [w["q95"] for w in off.windows]
+
+
 def test_small_error_bars_draw_the_systematics_warning_unless_a_floor_is_set():
     path = "out/flow/F_60k.pt"
     if not os.path.exists(path):

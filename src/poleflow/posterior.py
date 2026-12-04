@@ -213,6 +213,55 @@ FIGURE_CELLS = 0.25
 #: Fewest bins :func:`continue_measured` takes.  With fewer, no bin can be held out to measure
 #: what the exact G scores, and error bars taken as known reject the exact G (TRAINING.md (xlvii)).
 MIN_BINS = 4
+#: Whether the samples that fit are fitted once more in a form that cannot go negative (the
+#: amplitude form, :mod:`poleflow.models.amplitude`) and those become the samples of the report:
+#: ``False``, ``True``, or "auto" (where the report flags narrow features: a tenth of the weight
+#: on poles no wider than the trained floor).  A positive form of a few poles fitted to noisy data
+#: ends near a few sharp peaks, in every sample at the same places.  That is right for lines and
+#: narrow peaks and wrong for broad ones, and the data do not tell the two apart where a feature
+#: is narrower than they resolve: no reading of the first fit separated them (TRAINING.md (lii)).
+#: So it is off unless asked for.  Measured with "auto" against the first fit, W1 of the mean
+#: where the positive fit was made: ACT100 narrow peaks 0.48 (14 of 20 tests, error bars 1e-3)
+#: and 0.57 (17 of 20, 1e-4); exactly diagonalised line spectra 0.73 to 0.89 at beta >= 2 and
+#: error bars up to 1e-3, 0.91 to 1.19 at beta = 1; Gaussians narrower than the data resolve
+#: 1.23 (30 of 70 basic spectra at beta = 2), 1.14, 0.77 and 1.03 (5, 5 and 4 at beta = 8 and
+#: 16).  Made everywhere, Gaussian peaks of ACT100 0.95 and 1.10.
+POSITIVE_FIT = False
+#: Conditions on the tail of the positive form: with 1 the amplitudes sum to zero, every sample
+#: falls off as omega^-4 and has a first and a second moment.  0: none.  With 1 the error on
+#: Lorentzians was three to six times larger (basic spectra, beta = 2: W1 0.04 -> 0.17), and
+#: within a tenth of the error with 0 on ACT100.
+POSITIVE_TAIL = 0
+#: Share of the samples that fit which must fit in the positive form as well for it to be reported.
+POSITIVE_VIABLE = 0.5
+#: Iterations of the positive fit.
+POSITIVE_ITERS = 40
+#: Before the positive fit, a sample with more negative weight than this share of its norm is
+#: fitted once more as it is, with this tolerance.  The positive form starts from the sample
+#: with its dips cut off, which is far from the data when the dips are large.
+POSITIVE_PENALTY = 1e-3
+#: Largest negative weight (share of the norm) of a sample reported from that fit, when the
+#: amplitude form does not bring it onto the data.  Samples with more are left out.
+POSITIVE_LARGEST_DIP = 0.01
+#: A second, firmer fit: every sample is fitted again from its proposal, held to it with the
+#: tether of :data:`FIRM_TETHERS` in place of ``lam``, and reported from that fit when it reaches
+#: the data (from the first fit when it does not).  ``True``, ``False`` or "auto": where the
+#: report does not flag narrow features.  How far a sample may move from its proposal while it
+#: fits its redraw of the data is what limits broad spectra (TRAINING.md (li)).  Measured against
+#: the first fit alone, W1 of the mean (TRAINING.md (liii)): Gaussian peaks of ACT100 0.79 and
+#: 0.81 (error bars 1e-3 and 1e-4); lattice spectra with exact answers 0.85 to 0.95; basic
+#: spectra 0.91 (234 spectra; two Lorentzians 1.12 and 1.26 at two of four settings).  The intervals span both fits.  Not made where narrow features are
+#: flagged: with a tether of 100 everywhere those spectra were a tenth worse.
+FIRM_FIT = "auto"
+#: Tethers of the firmer fit, each stronger than the ``lam`` of the first fit; with more than
+#: one, a sample is reported from the firmest that reaches the data.  300 and the ladder
+#: (100, 300, 1000) gave no more than 100 at error bars of 1e-3 and worse window weights.
+FIRM_TETHERS = (100.0,)
+#: Share of the accepted samples that must fit at a firmer tether for that fit to be reported.
+FIRM_VIABLE = 0.5
+#: A sample with less negative weight than this share of its norm counts as nowhere negative
+#: (the integral is a sum on a grid).
+NOWHERE_NEGATIVE = 1e-9
 #: Default frequency windows (physical units) for weights and brackets.
 DEFAULT_WINDOWS = ((-float("inf"), -3.0), (-3.0, -1.5), (-1.5, -0.5), (-0.5, 0.5),
                    (0.5, 1.5), (1.5, 3.0), (3.0, float("inf")))
@@ -389,6 +438,27 @@ class PosteriorReport:
             f"{np.quantile(self.chi2, 0.95) / self.chi2_target:.2f}]",
             f"  prior    : {self.prior}",
         ]
+        if self.diagnostics.get("firm_fit"):
+            lines.insert(-1, f"  firmer   : the samples were fitted a second time, held more firmly to the proposals "
+                             f"of the flow ({self.diagnostics['firm_share']:.0%} of them fit the data that "
+                             "way and are reported from it). The intervals span both fits")
+        neg = self.diagnostics.get("negative_weight")
+        if neg and not self.diagnostics.get("no_sample_fits"):
+            if self.diagnostics.get("positive_fit"):
+                rest = ("" if neg["samples_without"] == 1.0 else
+                        f"; the others dip below zero by at most {neg['largest']:.1%} of their weight")
+                lines.append(f"  positive : {neg['samples_without']:.0%} of the samples are nowhere negative"
+                             f"{rest}. The intervals span these samples and the samples before the "
+                             "positive fit")
+            else:
+                why = (" (the positive fit reached the data for "
+                       f"{self.diagnostics['positive_accepted']:.0%} of them only, and is not reported)"
+                       if "positive_accepted" in self.diagnostics else
+                       " (that fit was asked for where narrow features are flagged, and none are)"
+                       if self.diagnostics.get("positive_auto") is False else "")
+                lines.append(f"  positive : the samples are not held positive{why}: a sample dips below zero by "
+                             f"{neg['median']:.1%} of its weight (median; largest {neg['largest']:.1%}). "
+                             "The mean curve and the window weights are what to read")
         lev = self.diagnostics.get("band_levels") or {}
         if self.diagnostics.get("band_calibrated"):
             how = (f"  intervals: sharp-window weights calibrated on held-out draws of that prior (the "
@@ -713,7 +783,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                        band_calibration="auto", floor_factor="auto",
                        discrete: bool = False, resolved: bool = True, edges=None,
                        chi2_spread: float | None = None, box_sigma: float | None = None,
-                       notes=()) -> PosteriorReport:
+                       notes=(), positive: bool | str | None = None,
+                       firm: bool | str | None = None) -> PosteriorReport:
     r"""Posterior over spectra for one dataset, with its evidence and warnings.
 
     Parameters
@@ -828,6 +899,53 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         report with lines are never narrower than the relative error bar of
         the data.  Measured (TRAINING.md (xxxi)) on exact line spectra at
         beta = 8, error bars 1e-5: W1 0.105 -> 0.043 against MaxEnt's 0.068.
+    positive
+        Whether the samples that fit are fitted once more in a form that
+        cannot go negative, and those reported: ``False``, ``True`` or
+        "auto" (where the report flags narrow features).  Default:
+        :data:`POSITIVE_FIT`, ``False``.  A sample of the first fit is a set
+        of poles with complex residues and can dip below zero between two
+        peaks.  For the positive fit a sample with dips larger than
+        :data:`POSITIVE_PENALTY` is first fitted again with that tolerance;
+        each sample is then written as the squared modulus of a sum of
+        poles (:mod:`poleflow.models.amplitude`), which is positive
+        whatever its coordinates, starting from the positive spectrum
+        nearest to it, and fitted to its own redraw of the data in those
+        coordinates.  Where that fit does not reach the data the sample of
+        the fit with the tolerance is kept (dips of at most
+        :data:`POSITIVE_LARGEST_DIP` of the weight).  The curve, the band,
+        the samples and the means of the report are then those of the
+        positive samples.  The flags, the warnings and the intervals stay
+        those of the first fit, and every interval is widened to span the
+        positive samples as well (``second_fit`` and ``first_fit`` in each
+        row hold the two): no interval is narrower than without the
+        positive fit.  The positive samples alone are too close to one
+        another; their 90% intervals held the truth 0.67 to 0.85 of the
+        time on ACT100.  When fewer than :data:`POSITIVE_VIABLE` of the
+        samples reach the data in the positive form the first fit is
+        reported as it is, and the summary says so.  Not done with a
+        ``count_model``.  Use it for spectra of a few lines or narrow
+        peaks: there the error of the mean spectrum was 0.5 to 0.9 of
+        that of the first fit.  A broad peak narrower than the data
+        resolve is drawn as a few sharp ones (error 1.1 to 1.4 times),
+        see :data:`POSITIVE_FIT`.
+    firm
+        Whether every sample is fitted a second time, held more firmly to
+        its proposal (:data:`FIRM_TETHERS` in place of ``lam``), and
+        reported from that fit where it reaches the data: ``True``,
+        ``False`` or "auto" (default, :data:`FIRM_FIT`: where the report
+        does not flag narrow features).  A sample of the first fit moves
+        away from its proposal to follow the noise of its redraw of the
+        data; on broad spectra the mean of the samples is closer to the
+        truth when they move less.  The curve, the band, the samples and
+        the means are then those of the second fit, and every interval
+        spans both fits (``second_fit`` and ``first_fit`` in each row), so
+        none is narrower than without it.  When fewer than
+        :data:`FIRM_VIABLE` of the samples reach the data at the firmer
+        tether the first fit is reported as it is.  Not made with the
+        positive fit, with a lowered width floor, with zero-width lines
+        or with a ``count_model``.  It costs one more
+        fit, about as long as the first.
     discrete
         State that the spectrum is a set of discrete lines (an atom, a
         molecule, a finite cluster).  Poles the flow pins at its width
@@ -916,15 +1034,16 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     # a raw sample that already fits the measured data is a posterior draw as it stands
     fits_raw = c_raw <= chi2_target * (1.0 + 2.0 * spread)
 
-    def fit(model, z_start, lines=None):
+    def fit(model, z_start, lines=None, tether=None):
         """The fit stage in the coordinates of ``model``: the flow, or a LoweredFloor on it.
         With ``lines`` (samples, poles), those poles are fitted as zero-width lines, in float64."""
         fwd = fwd0 if model is flow else PoleGreens(
             SpectralQuadrature.for_beta(float(beta), gamma_min=model.coords.gamma_min))
         nrm, sig = norm, sf.expand(S, -1)
+        lam_ = lam if tether is None else float(tether)
         if lines is not None:
             z_start, nrm, lines = z_start.double(), norm.double(), lines.clone()
-        ps, _, u = refine_samples(model, z_start, nrm, beta, xf, target, sig, W, lam,
+        ps, _, u = refine_samples(model, z_start, nrm, beta, xf, target, sig, W, lam_,
                                   anneal_from=1e-2, return_coords=True, lines=lines)
         if lines is None:
             ps = PoleSet(*(torch.where(fits_raw.unsqueeze(-1), getattr(raw, k).to(getattr(ps, k).dtype),
@@ -949,7 +1068,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
             did = born & bad
             if not bool(did.any()):
                 break
-            ps2, _, u2 = refine_samples(model, z_new[did], nrm[did], beta, xf, target[did], sig[did], W, lam,
+            ps2, _, u2 = refine_samples(model, z_new[did], nrm[did], beta, xf, target[did], sig[did], W, lam_,
                                         lm_iters=60, return_coords=True,
                                         lines=None if ln_new is None else ln_new[did])
             c_new = chi2_with(fwd, ps2)
@@ -972,7 +1091,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
             if not bool(did.any()):
                 break
             ln_new = lines | more
-            ps2, _, u2 = refine_samples(model, zc[did], nrm[did], beta, xf, target[did], sig[did], W, lam,
+            ps2, _, u2 = refine_samples(model, zc[did], nrm[did], beta, xf, target[did], sig[did], W, lam_,
                                         lm_iters=60, return_coords=True, lines=ln_new[did])
             c_new = chi2_with(fwd, ps2)
             better = (c_new <= band_edge) | (c_new < c2[did])
@@ -997,7 +1116,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         if info["fraction"] >= LINES_VIABLE and bool(bad.any()):
             src = torch.nonzero(good).flatten()
             src = src[torch.randint(src.numel(), (int(bad.sum()),), generator=g)]
-            ps2, _, u2 = refine_samples(model, zc[src], nrm[bad], beta, xf, target[bad], sig[bad], W, lam,
+            ps2, _, u2 = refine_samples(model, zc[src], nrm[bad], beta, xf, target[bad], sig[bad], W, lam_,
                                         lm_iters=60, return_coords=True, lines=lines[src])
             c_new = chi2_with(fwd, ps2)
             took = settled(ps2, c_new)
@@ -1068,6 +1187,104 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
             ps, c2, n_born = fit(low, z_low)
     gmin_fit = gmin_trained / factor
     acc = (c2 <= band_edge) if usable is None else usable
+    held, held_c2, pos_diag = None, None, {}
+    # the flag of the report for narrow features: a tenth of the weight on poles no wider than
+    # the trained floor
+    narrow_flag = bool(acc.any()) and (
+        factor != 1.0 or floor_diag.get("weight_at_trained_width_floor", 0.0) >= FLOOR_TRIGGER
+        or weight_at_width_floor(ps.a[acc], ps.gamma[acc], gmin_trained) >= FLOOR_TRIGGER)
+    wanted = POSITIVE_FIT if positive is None else positive
+    if isinstance(wanted, str):
+        if wanted != "auto":
+            raise ValueError(f"positive={wanted!r}; expected True, False or 'auto'")
+        # where the data favour narrow features (the flag of the report: a tenth of the weight
+        # on poles no wider than the trained floor), and nowhere else
+        wanted = narrow_flag
+        pos_diag["positive_auto"] = bool(wanted)
+    if wanted and bool(acc.any()) and count_model is None:
+        from .models.amplitude import PositiveForm
+        from .models.flow import negative_weight
+
+        base = flow if factor == 1.0 else low
+        fwd_fit = fwd0 if factor == 1.0 else PoleGreens(
+            SpectralQuadrature.for_beta(float(beta), gamma_min=gmin_fit))
+        rows = torch.nonzero(acc).flatten()
+        n_rows = rows.numel()
+        fitted = PoleSet(*(getattr(ps, k)[rows].double() for k in ("eps", "gamma", "a", "b")))
+        share = lambda p: negative_weight(p) / p.a.sum(-1)
+        narrow = lambda p: ((p.gamma > 0) & (p.gamma <= FLOOR_WITHIN * gmin_trained) & (p.a != 0)).any(-1)
+        # 1. the samples with dips larger than the tolerance, once more as they are with it
+        start = PoleSet(*(getattr(fitted, k).clone() for k in ("eps", "gamma", "a", "b")))
+        todo = torch.nonzero(share(fitted) > POSITIVE_PENALTY).flatten()
+        if todo.numel():
+            part = fitted[todo]
+            is_ln = (part.gamma == 0) & (part.a != 0)
+            z_fit = base.coords.encode({k: getattr(part, k) for k in ("eps", "gamma", "a", "b")}).double()
+            ps_t, _ = refine_samples(base, z_fit, norm[rows][todo].double(), beta, xf, target[rows][todo],
+                                     sf.expand(todo.numel(), -1), W, lam, lm_iters=int(POSITIVE_ITERS),
+                                     lines=is_ln if bool(is_ln.any()) else None,
+                                     negative_tolerance=float(POSITIVE_PENALTY))
+            for k in ("eps", "gamma", "a", "b"):
+                getattr(start, k)[todo] = getattr(ps_t, k)
+        c_s, dips = chi2_with(fwd_fit, start), share(start)
+        # 2. each sample in the amplitude form, from the positive spectrum nearest to it on its
+        #    own poles, fitted to its own redraw of the data
+        form = PositiveForm(base, tail=POSITIVE_TAIL)
+        z_pos, ln = form.start(start)
+        ps_p, _ = refine_samples(form, z_pos, norm[rows].double(), beta, xf, target[rows],
+                                 sf.expand(n_rows, -1), W, lam, lm_iters=int(POSITIVE_ITERS),
+                                 lines=ln if bool(ln.any()) else None)
+        c_p = chi2_with(fwd_fit, ps_p)
+        ok = c_p <= band_edge
+        if usable is not None:                  # as in the first fit: no pole left narrower than the trained floor
+            ok = ok & ~narrow(ps_p)
+        exact = ok.clone()
+        chi2_q = [float(v) / chi2_target for v in torch.quantile(
+            c_p.double(), torch.tensor([0.1, 0.5, 0.9], dtype=torch.float64))]
+        # 3. a sample the amplitude form does not bring onto the data is reported from the fit
+        #    before it, where that fits and its dips are small
+        back = ~ok & (c_s <= band_edge) & (dips <= POSITIVE_LARGEST_DIP)
+        if usable is not None:
+            back = back & ~narrow(start)
+        for k in ("eps", "gamma", "a", "b"):
+            getattr(ps_p, k)[back] = getattr(start, k)[back]
+        c_p = torch.where(back, c_s.to(c_p.dtype), c_p)
+        ok = ok | back
+        pos_diag.update(positive_fit=False, positive_accepted=float(ok.float().mean()),
+                        positive_exact=float(exact.float().mean()), positive_tail=int(POSITIVE_TAIL),
+                        positive_chi2_over_target=chi2_q)
+        if pos_diag["positive_accepted"] >= POSITIVE_VIABLE:
+            pos_diag["positive_fit"] = True
+            # the samples of the first fit stay what the flags, the warnings and the intervals
+            # are made from; these are the samples of the curve, the means and the report
+            held = PoleSet(*(getattr(ps_p, k)[ok].double() for k in ("eps", "gamma", "a", "b")))
+            held_c2 = c_p[ok]
+    # a second, firmer fit: the samples held closer to their proposals (TRAINING.md (li), (liii))
+    firm_diag = {}
+    want_firm = FIRM_FIT if firm is None else firm
+    if isinstance(want_firm, str):
+        if want_firm != "auto":
+            raise ValueError(f"firm={want_firm!r}; expected True, False or 'auto'")
+        want_firm = not narrow_flag
+    tethers = sorted(float(v) for v in FIRM_TETHERS if float(v) > lam)
+    if (want_firm and held is None and factor == 1.0 and usable is None and count_model is None
+            and bool(acc.any()) and tethers):
+        ps_f = PoleSet(*(getattr(ps, k).clone() for k in ("eps", "gamma", "a", "b")))
+        c_f, level = c2.clone(), torch.full((S,), float(lam))
+        for t in tethers:                           # a firmer fit that reaches the data replaces a looser one
+            p_t, c_t, _ = fit(flow, z, tether=t)
+            took = (c_t <= band_edge) & acc
+            for k in ("eps", "gamma", "a", "b"):
+                getattr(ps_f, k)[took] = getattr(p_t, k)[took].to(getattr(ps_f, k).dtype)
+            c_f[took] = c_t[took].to(c_f.dtype)
+            level[took] = t
+        share = float((level[acc] > lam).float().mean())
+        firm_diag.update(firm_fit=False, firm_share=share, firm_tethers=tethers,
+                         firm_tether_median=float(level[acc].median()))
+        if share >= FIRM_VIABLE:
+            firm_diag["firm_fit"] = True
+            held = PoleSet(*(getattr(ps_f, k)[acc].double() for k in ("eps", "gamma", "a", "b")))
+            held_c2 = c_f[acc]
     warnings = []
     no_fit = not bool(acc.any())
     if no_fit:
@@ -1230,8 +1447,15 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     omega = np.linspace(-8.0, 8.0, 801) if omega is None else np.asarray(omega, float)
     nu = torch.tensor(omega * beta, dtype=torch.float64)
     p64 = PoleSet(*(getattr(sel, k).double() for k in ("eps", "gamma", "a", "b")))
-    A = (p64.spectral(nu) * beta).numpy()                  # everything but the zero-width lines
-    A_lines = (line_density(p64.eps, p64.gamma, p64.a, nu) * beta).numpy().mean(0)
+    from .models.flow import negative_weight
+
+    shown = p64 if held is None else held
+    dip = (negative_weight(shown) / shown.a.sum(-1).clamp_min(1e-300)).numpy()
+    pos_diag["negative_weight"] = {"median": float(np.median(dip)), "q90": float(np.quantile(dip, 0.9)),
+                                   "largest": float(dip.max()),
+                                   "samples_without": float((dip <= NOWHERE_NEGATIVE).mean())}
+    A = (shown.spectral(nu) * beta).numpy()                # everything but the zero-width lines
+    A_lines = (line_density(shown.eps, shown.gamma, shown.a, nu) * beta).numpy().mean(0)
     table = (getattr(flow, "meta", {}).get("band_calibration") if isinstance(band_calibration, str)
              else band_calibration)
     # the table is fitted and tested on draws of the prior, where the samples are over-dispersed;
@@ -1249,6 +1473,10 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         warnings.append(f"only {n_sel} samples to form the intervals from: the 90% {which} "
                         "are the range of the samples and hold less than that. Draw more samples.")
     q = np.quantile(A, [0.05, 0.16, 0.25, 0.5, 0.75, 0.84, 0.95], axis=0)
+    if held is not None:
+        # the band spans the samples of the first fit as well, and is not below zero
+        q1 = np.quantile((p64.spectral(nu) * beta).numpy(), [0.05, 0.16, 0.25, 0.5, 0.75, 0.84, 0.95], axis=0)
+        q[:3], q[4:] = np.maximum(np.minimum(q[:3], q1[:3]), 0.0), np.maximum(q[4:], q1[4:])
     cell = np.gradient(omega) if omega.size > 1 else np.ones_like(omega)
     cell[[0, -1]] *= 0.5 if omega.size > 1 else 1.0        # trapezoid cells, as line_density uses
     band = dict(zip(("q05", "q16", "q25", "q50", "q75", "q84", "q95"), q), mean=A.mean(0) + A_lines,
@@ -1260,6 +1488,19 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     # samples made of lines can agree on a window's weight exactly (no line in it: zero), but
     # weight below the error bar of the data is invisible to them: no interval is narrower
     pad = rel_stat if bool(is_line.any()) else 0.0
+
+    def spanning(row, w, levels):
+        """The row with the mean of the samples of the second fit (their weights ``w``) and
+        intervals that span them and the samples of the first fit: no interval is narrower than
+        without the second fit, so it holds the truth at least as often."""
+        (lo9, hi9), (lo5, hi5) = central_interval(w, levels[0.9]), central_interval(w, levels[0.5])
+        first = (row["q05"], row["q25"], row["q75"], row["q95"])
+        row.update(mean=float(w.mean()), second_fit=(lo9, lo5, hi5, hi9), first_fit=first)
+        if "as_fitted" in row:                      # the reading without the statement spans both fits too
+            row["as_fitted"] = (min(row["as_fitted"][0], lo9), max(row["as_fitted"][1], hi9))
+        row.update(q05=min(lo9, first[0]), q25=min(lo5, first[1]), q75=max(hi5, first[2]),
+                   q95=max(hi9, first[3]))
+        return row
 
     def close(row, bnd, name):
         """Cut a stated interval to the possible range and set it beside what the data alone allow.
@@ -1375,6 +1616,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                     d05, d25, d75, d95 = (min(max(v, bnd["lo"]), bnd["hi"]) for v in (d05, d25, d75, d95))
                 row.update(as_fitted=(q05, q95), discrete_lines=(d05, d95), q05=min(row["q05"], d05),
                            q95=max(row["q95"], d95), q25=min(row["q25"], d25), q75=max(row["q75"], d75))
+            if held is not None:
+                row = spanning(row, weights(held, lo_w, hi_w), lev)
             win.append(close(row, bnd, f"[{lo_w:g}, {hi_w:g})"))
         unsolved_warnings(pf, len(win), "windows with sharp edges")
 
@@ -1384,6 +1627,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     if resolved:
         rwin = reso.windows(edges)
         wr = reso.weights_of_poles(p64.eps / beta, p64.gamma / beta, p64.a, p64.b, rwin)
+        wr_pos = (reso.weights_of_poles(held.eps / beta, held.gamma / beta, held.a, held.b, rwin)
+                  if held is not None else None)
         rtable = (table_all or {}).get("resolved") if isinstance(table_all, dict) else None
         lev_r = band_levels(rtable, rel_stat, float(beta))
         inner = [hi for _, hi in rwin[:-1]]
@@ -1394,6 +1639,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
             row = {"window": (float(lo_w), float(hi_w)),
                    "edge_widths": (wid.get(lo_w, float("nan")), wid.get(hi_w, float("nan"))),
                    "mean": float(wr[:, k].mean()), "q05": q05, "q95": q95, "q25": q25, "q75": q75}
+            if wr_pos is not None:
+                row = spanning(row, wr_pos[:, k], lev_r)
             bnd = ({"window": row["window"], **problem.range(reso.window(problem.om, lo_w, hi_w))}
                    if problem is not None else None)
             bnds.append(bnd)
@@ -1407,9 +1654,11 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
              + ": mixtures of pole features, smooth bands and exactly solvable models; "
                "positive, normalised, causal spectra with widths above the resolution floor")
     return PosteriorReport(
-        poles=PoleSet(sel.eps / beta, sel.gamma / beta, sel.a, sel.b), omega=omega, band=band,
-        chi2=chi2_sel.numpy(), chi2_target=float(chi2_target), n_samples=S,
-        n_accepted=int(acc.sum()), n_kept_raw=int((acc & kept_raw).sum()), windows=win,
+        poles=(PoleSet(sel.eps / beta, sel.gamma / beta, sel.a, sel.b) if held is None
+               else PoleSet(held.eps / beta, held.gamma / beta, held.a, held.b)), omega=omega, band=band,
+        chi2=(chi2_sel if held is None else held_c2).numpy(), chi2_target=float(chi2_target), n_samples=S,
+        n_accepted=int(acc.sum()) if held is None else int(held.a.shape[0]),
+        n_kept_raw=int((acc & kept_raw).sum()) if held is None else 0, windows=win,
         resolved=res_rows, resolution=reso,
         warnings=warnings, prior=prior,
         diagnostics={"accepted_fraction": 0.0 if no_fit else frac, "no_sample_fits": no_fit,
@@ -1427,7 +1676,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                      "discrete_reading": bool(discrete),
                      "weight_on_narrow_poles": narrow_share,
                      "band_levels": lev, "resolved_band_levels": lev_r,
-                     "resolved_band_calibrated": bool(rtable), **count_diag})
+                     "resolved_band_calibrated": bool(rtable), "first_fit_accepted": int(acc.sum()),
+                     **pos_diag, **firm_diag, **count_diag})
 
 
 def check_measured(mg) -> None:

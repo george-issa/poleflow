@@ -213,6 +213,12 @@ class SpectralQuadrature(nn.Module):
                 f"n_core={self.n_core}, n_tail={self.n_tail}, M={self.n_nodes}")
 
 
+#: Rows :meth:`PoleGreens.forward` evaluates at a time when no gradient is asked for: as many as
+#: keep (rows x poles x quadrature nodes) below this.  200 samples at a width floor lowered by
+#: four are 85 million such numbers, several GB with the intermediate arrays.
+FORWARD_NODE_BUDGET = 8e6
+
+
 class PoleGreens(nn.Module):
     r"""Pole expansion :math:`\rightarrow` :math:`G(x)` on a dimensionless time grid.
 
@@ -268,6 +274,13 @@ class PoleGreens(nn.Module):
         x = x.reshape(-1).to(poles.eps.dtype)
         K = self.kernel_matrix(x) if kernel_matrix is None else kernel_matrix
         nodes = self.quad.nodes.to(poles.eps.dtype)
+        B, P = poles.eps.shape
+        rows = max(1, int(FORWARD_NODE_BUDGET // (P * nodes.numel())))
+        if B > rows and not (torch.is_grad_enabled() and any(
+                t.requires_grad for t in (poles.eps, poles.gamma, poles.a, poles.b))):
+            # nothing to differentiate: a few rows at a time, so that the spectra on the
+            # quadrature (rows x poles x nodes) do not all sit in memory at once
+            return torch.cat([self.forward(poles[i:i + rows], x, K) for i in range(0, B, rows)])
         A = spectral_from_poles(poles.eps, poles.gamma, poles.a, poles.b, nodes)
         G = (A * self.quad.weights.to(A.dtype)) @ K
         line = poles.gamma == 0

@@ -68,6 +68,11 @@ __all__ = ["FlowPosterior", "PoleCoords", "LoweredFloor", "save_flow", "load_flo
 #: (docs/TRAINING.md (xliv)).
 NEGATIVE_WEIGHT_TOLERANCE: float | None = None
 
+#: Rows the fit takes at a time: as many as keep (rows x poles x quadrature nodes) below this.
+#: The derivatives are four times that many float64 (130 MB at 4e6).  With all 200 samples of a
+#: report at once they were 0.7 GB, and 2.7 GB with the width floor lowered.
+LM_NODE_BUDGET = 4e6
+
 #: Log-weight of a dust token (an empty slot).  exp(-14) ~ 8e-7.
 A_DUST = -14.0
 _D_CLIP = 0.995
@@ -363,8 +368,9 @@ class FlowPosterior(nn.Module):
         N, P, _ = zc.shape
         step = torch.zeros(N, P, 4, dtype=dd)
         logchi = torch.zeros(N, dtype=dd)
-        for i0 in range(0, N, 256):
-            rows = slice(i0, min(i0 + 256, N))
+        chunk = max(4, min(256, int(LM_NODE_BUDGET // (P * fwd.quad.n_nodes))))
+        for i0 in range(0, N, chunk):
+            rows = slice(i0, min(i0 + chunk, N))
             u, pres = zc[rows, :, :4], zc[rows, :, 4:5]
             n = u.shape[0]
             present = zc[rows, :, 4] > 0
@@ -495,7 +501,8 @@ def refine_samples(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: t
                    anneal: float | None = None, lr_final: float | None = None,
                    anneal_from: float | None = None, solver: str = "lm",
                    lm_iters: int = 40, lm_stages: int = 6, lm_stage_iters: int = 6,
-                   return_coords: bool = False, lines: torch.Tensor | None = None):
+                   return_coords: bool = False, lines: torch.Tensor | None = None,
+                   negative_tolerance: float | None = None):
     r"""Sample-then-refine: pull each flow sample onto the data.
 
     Each sample's token coordinates ``u`` minimise
@@ -547,6 +554,9 @@ def refine_samples(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: t
     A Lorentzian of any width has tails; at error bars near 1e-5 a sharp
     line cannot be fitted with one (TRAINING.md (xxxi)).
 
+    ``negative_tolerance`` sets the tolerance for negative spectral weight of
+    this call (:data:`NEGATIVE_WEIGHT_TOLERANCE` otherwise; LM only).
+
     ``G_fit, sigma_fit`` are ``(N, L)`` (already repeated per sample),
     ``x_fit`` ``(L,)``, ``inv_sqrt_R`` ``(L, L)``.  Returns
     ``(PoleSet, chi2 per point (N,) against the UNperturbed data)``, plus the
@@ -594,7 +604,8 @@ def refine_samples(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: t
         raise ValueError(f"solver={solver!r}; expected 'lm' or 'adam'")
     if solver == "lm":
         best_u = _refine_lm(flow, z0, norm, beta, x_fit, target, sig_true, W, lam, start,
-                            lm_iters, lm_stages, lm_stage_iters, lines=lines).to(dt)
+                            lm_iters, lm_stages, lm_stage_iters, lines=lines,
+                            negative_tolerance=negative_tolerance).to(dt)
         steps = 0                                       # skip the first-order loop below
     for k in range(steps):
         fac = 1.0 if start is None or k >= t_anneal else start ** (1.0 - k / t_anneal)
@@ -707,7 +718,7 @@ def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch
                beta: float, x_fit: torch.Tensor, target: torch.Tensor, sigma: torch.Tensor,
                W: torch.Tensor, lam: float, start: torch.Tensor | None, iters: int,
                stages: int, stage_iters: int, chunk: int = 256,
-               lines: torch.Tensor | None = None) -> torch.Tensor:
+               lines: torch.Tensor | None = None, negative_tolerance: float | None = None) -> torch.Tensor:
     """Levenberg--Marquardt on the refinement objective; returns ``u`` ``(N, P, 4)``.
 
     Residuals per sample: the whitened data misfit (L) and ``sqrt(lam)`` times
@@ -726,8 +737,10 @@ def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch
     Wd = W.to(dd)
     nu_max = flow.nu_max(beta)
     root = math.sqrt(float(lam))
-    tol = NEGATIVE_WEIGHT_TOLERANCE
+    tol = NEGATIVE_WEIGHT_TOLERANCE if negative_tolerance is None else float(negative_tolerance)
     N, P, _ = z0.shape
+    # the derivative of the spectrum on the quadrature is (rows, P, 4, nodes) numbers: bound it
+    chunk = max(4, min(int(chunk), int(LM_NODE_BUDGET // (P * quad.n_nodes))))
     out = torch.empty(N, P, 4, dtype=dd, device=z0.device)
     for i0 in range(0, N, chunk):
         rows = slice(i0, min(i0 + chunk, N))
