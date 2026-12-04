@@ -2860,6 +2860,68 @@ report is still lower on 20 of 20 and on 17 of 24.  MaxEnt on ±12: 0.210 and
 4 in W₁ and 2 to 3 in the window error.  On line spectra it is 1.3 to 1.5 at
 error bars of 1e-3 and nothing at 1e-4.
 
+(lv) **The tool in the hands of someone who knows only the README**
+(2026-12-04).  A fresh clone at f812ca2, a new environment, the checkpoint
+file alone, and nothing but the README, `figures/README.md`, CONTRIBUTING and
+the help of the command.  About 60 runs: the example of the README, ten smooth
+spectra with exact weights, and two dozen faulty inputs.
+
+*What held.*  The example of the README comes out to every printed digit, from
+the command and from Python, and twice the same.  Its exact weights are those
+the README quotes.  On ten sets of bins from one to three Lorentzians (β = 8,
+200 bins, error bar 5e-4) every run made the second fit and none warned: the
+90% intervals held 76 of 76 windows of the first table and 70 of 70 with sharp
+edges, the 50% intervals 57 and 59, the range from the data alone every one.
+The area of the mean curve was the exact weight inside the grid to 0.001.
+A transposed file, a NaN, a spin-summed G, too few bins and bins written with
+too few digits were refused or warned about with the reason.
+
+*What was wrong, and is changed.*
+- The sum rule was held to 0.005 whatever the error bars.  Bins with
+  independent noise at τ = 0 and τ = β were refused in 8 of 20 noise seeds at
+  an error bar of 5e-3 on the mean, and 14 of 20 at 1.5e-2, with advice that
+  could not help; the same data ran from Python without a word.  The sum is now
+  allowed four standard errors of itself over the bins (at least 0.005, at
+  most 0.1), as the test of the time grid already did.  In DQMC the sum is 1 in
+  every bin and nothing changes.
+- The band table is a second file beside the checkpoint, and nothing said so.
+  With the `.pt` alone the second table states plain quantiles.  The report
+  and `poleflow info` now say when the table is missing, and it can be written
+  into the `.pt` (`scripts/step3/pack_checkpoint.py`).
+- β = 30 gave no warning: the check allowed 0.45 to 2.2 times the trained
+  range, a margin left from checkpoints trained at one β.  The warnings now
+  fire at the edges of the trained range.
+- Two sets of numbers printed by the report were not those of the README.  The
+  note under the first table gave the numbers of the first fit alone (0.94 to
+  0.97, 0.89 to 1.00 by setting); at the defaults they are 0.96 to 0.99 and
+  0.94 to 1.00 ((liii)), and the note now gives each where it applies.  The
+  warning about bins far from Gaussian pooled the runs with and without the
+  statement that the spectrum is discrete; it now prints the range of the
+  report at hand: 0.67 to 0.98 in the first table and 0.57 to 0.76 with sharp
+  edges at the defaults, 0.62 to 0.89 and 0.60 to 0.95 stated discrete
+  (`out/dqmc/bin_count_F3L_60k_s1_firm`, the two runs at β = 8, 25 to 200
+  bins).  The third set, 0.92 to 0.98 with the statement against 0.70 to 0.92
+  without, is right: it is the range over the twelve settings of (liii), where
+  the README gave only the pooled values.
+- With `--discrete` the report said "100% of the weight is on zero-width
+  lines" for the dimer.  That was the median sample; the mean over the
+  samples is 0.83.  Both are printed.
+- `report.npz.json` held bare NaN and infinities, which strict readers
+  reject.  The help listed the options of the latent-variable model among the
+  others and described a figure the command does not draw.  Scripts held the
+  path of one machine.  The index of `figures/` put four figures under the
+  wrong heading.  All changed; the README gains the second file of the
+  checkpoint, the unpublished state of the weights and of the recipe, the
+  options the messages point to, the names of the saved arrays, and what the
+  first table's edges are.
+
+*What stays.*  No checkpoint is published, so nothing of the Usage section
+runs from a fresh clone, and the training recipe is not one command.  With a
+wrong β the report comes out rescaled and silent; the data do not say what β
+is.  With edges chosen by the user on the DQMC dimer (−3, −1, 1, 3) the 90%
+interval held 3 of 5 windows, the centre one missed by 0.010; the run carries
+the warning about its bins and the range from the data alone held all five.
+
 **Gates for calling it shippable**, and where seed 1 stands (2026-11-25,
 after (xxiv)):
 (1) known-answer W₁ at or below MaxEnt on every family — *met on the ten

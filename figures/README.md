@@ -6,7 +6,7 @@ Error throughout is the area between the reconstructed and the exact cumulative 
 
 ## 1_known_answers
 
-Spectra with an exact answer, given noise and continued with `continue_posterior` at its defaults (the call a user makes) and with MaxEnt on the same data. Blue: the curve the report's figure draws, the mean of the samples and their 90% band. Its area is the whole spectral weight. Grey: MaxEnt. Black: exact. Panel titles give the error of each; a red title marks a spectrum where MaxEnt is the lower.
+Spectra with an exact answer, given noise and continued with `continue_posterior` at its defaults (the report of `poleflow continue`, here for a G(tau) with given error bars) and with MaxEnt on the same data. Blue: the curve the report's figure draws, the mean of the samples and their 90% band. Its area is the whole spectral weight. Grey: MaxEnt. Black: exact. Panel titles give the error of each; a red title marks a spectrum where MaxEnt is the lower.
 
 On line spectra the band is clipped where it towers over the rest; the error is taken on the cumulative weight, which does not have this problem. "Narrow lines flagged" in a title means the report warned that the data favour lines narrower than the model was trained on, and states wider window intervals for them.
 
@@ -120,7 +120,7 @@ Real DQMC data.
 
 Real DQMC bins of the half-filled Hubbard dimer (U = 4, beta = 8, 400 bins), whose spectrum is known exactly: four lines.
 
-Left: measured minus exact G(tau) in units of the error bar. Middle: the reconstructions on the exact lines. Right: cumulative weight, where the area between a curve and the black steps is the error.
+Left: measured minus exact G(tau) in units of the error bar. Middle: the reconstructions on the exact lines. Right: cumulative weight, where the area between a curve and the black steps is the error. The curve labelled VAE latent MAP is the earlier latent-variable model, kept for comparison.
 
 ![hubbard_dimer_dqmc.png](2_real_data/hubbard_dimer_dqmc.png)
 
@@ -188,6 +188,38 @@ One panel per run. The title gives how well each fits the bins.
 
 ![holstein_dataset_spectra.png](2_real_data/holstein_dataset_spectra.png)
 
+**dqmc_few_bins.png**
+
+The three DQMC runs with known answers, continued from subsets of 25 to 200 of their 400 bins. In the windows the data resolve the 90% intervals hold the exact weight 0.85 to 0.98 of the time on the dimer at beta = 8, and on the ring 0.84 and 0.87 at 100 and 200 bins and 0.71 and 0.67 at 25 and 50; with sharp edges they are short at beta = 8 (0.57 to 0.76). At beta = 8 rare bins carry the mean, an error bar taken from few of them is too small, and the report warns on every subset.
+
+One row per run. First panel: share of sharp windows whose exact weight lies inside the stated 90% (filled) and 50% (open) intervals, at the defaults (blue) and with the spectrum stated to be discrete (green); dashes are nominal. Second: the error. Third: the mean width of the 90% interval. Fourth: the first panel for the windows whose edges are as soft as the resolution.
+
+![dqmc_few_bins.png](2_real_data/dqmc_few_bins.png)
+
+**dqmc_check_of_the_bins.png**
+
+The check of the bins the report makes, on the three DQMC runs with known answers and on the Holstein cell: the share of time slices whose bins are heavy-tailed. The two runs at beta = 8 are far above the line from which the report warns; the other two are below it.
+
+Left: the check on subsets of consecutive bins, one point per subset, the line through the medians. Right: how often the stated 90% intervals with sharp edges held the exact weight from the same subsets.
+
+![dqmc_check_of_the_bins.png](2_real_data/dqmc_check_of_the_bins.png)
+
+**dqmc_gaussian_bins_control.png**
+
+The control for the dimer at beta = 8: bins drawn from a Gaussian with the covariance of the DQMC bins around the exact G, continued the same way. With Gaussian bins the intervals hold, so what is left on the DQMC bins comes from the bins and not from the report.
+
+Share of the windows the data resolve whose exact weight lies inside the stated 90% and 50% intervals, from six sets of 100 and of 200 bins, and the largest miss of a 90% interval.
+
+![dqmc_gaussian_bins_control.png](2_real_data/dqmc_gaussian_bins_control.png)
+
+**report_figure_hubbard_dimer.png**
+
+The figure `poleflow continue` writes, for the DQMC dimer at beta = 8 (the example of the README).
+
+Top left: the mean of the samples, each smoothed over a quarter of what the data resolve, with the 90% band; the bars under the axis are the width the data resolve at that frequency. Top right: how well each sample fits the bins. Bottom: the two tables of the report, the weight per window with its 50% and 90% intervals inside the range the data alone allow (grey); left with edges as soft as the resolution, right with sharp edges.
+
+![report_figure_hubbard_dimer.png](2_real_data/report_figure_hubbard_dimer.png)
+
 ## 3_error_bars
 
 Whether the stated intervals contain the truth as often as they say.
@@ -231,38 +263,6 @@ Exact line spectra again: what stating that the spectrum is discrete (`poleflow 
 Left: share of windows whose exact weight lies inside the stated intervals, without the statement (blue) and with it (green); dashes are nominal. Right: the width of the stated 90% interval as a share of the range the data alone allow. The last group is the cost of making the statement about a continuous spectrum. Made before zero-width lines were fitted: the line spectra the report does not flag, which this figure is about, are reported the same way now; the flagged ones are in zero_width_lines.png.
 
 ![discrete_statement.png](3_error_bars/discrete_statement.png)
-
-**dqmc_few_bins.png**
-
-The three DQMC runs with known answers, continued from subsets of 25 to 200 of their 400 bins. In the windows the data resolve the 90% intervals hold on the dimer at every number of bins and on the ring from 100 bins; with sharp edges they are short at beta = 8. At beta = 8 rare bins carry the mean, an error bar taken from few of them is too small, and the report warns on every subset.
-
-One row per run. First panel: share of sharp windows whose exact weight lies inside the stated 90% (filled) and 50% (open) intervals, at the defaults (blue) and with the spectrum stated to be discrete (green); dashes are nominal. Second: the error. Third: the mean width of the 90% interval. Fourth: the first panel for the windows whose edges are as soft as the resolution.
-
-![dqmc_few_bins.png](2_real_data/dqmc_few_bins.png)
-
-**dqmc_check_of_the_bins.png**
-
-The check of the bins the report makes, on the three DQMC runs with known answers and on the Holstein cell: the share of time slices whose bins are heavy-tailed. The two runs at beta = 8 are far above the line from which the report warns; the other two are below it.
-
-Left: the check on subsets of consecutive bins, one point per subset, the line through the medians. Right: how often the stated 90% intervals with sharp edges held the exact weight from the same subsets.
-
-![dqmc_check_of_the_bins.png](2_real_data/dqmc_check_of_the_bins.png)
-
-**dqmc_gaussian_bins_control.png**
-
-The control for the dimer at beta = 8: bins drawn from a Gaussian with the covariance of the DQMC bins around the exact G, continued the same way. With Gaussian bins the intervals hold, so what is left on the DQMC bins comes from the bins and not from the report.
-
-Share of the windows the data resolve whose exact weight lies inside the stated 90% and 50% intervals, from six sets of 100 and of 200 bins, and the largest miss of a 90% interval.
-
-![dqmc_gaussian_bins_control.png](2_real_data/dqmc_gaussian_bins_control.png)
-
-**report_figure_hubbard_dimer.png**
-
-The figure `poleflow continue` writes, for the DQMC dimer at beta = 8 (the example of the README).
-
-Top left: the mean of the samples, each smoothed over a quarter of what the data resolve, with the 90% band; the bars under the axis are the width the data resolve at that frequency. Top right: how well each sample fits the bins. Bottom: the two tables of the report, the weight per window with its 50% and 90% intervals inside the range the data alone allow (grey); left with edges as soft as the resolution, right with sharp edges.
-
-![report_figure_hubbard_dimer.png](2_real_data/report_figure_hubbard_dimer.png)
 
 **bands_of_many_lines.png**
 
@@ -372,7 +372,7 @@ Left and middle: the error barely moves. Right: the stated intervals on line spe
 
 ![line_spectra_as_training_targets.png](4_checks/line_spectra_as_training_targets.png)
 
-## Not in this folder yet
+## Not redrawn for this model or run
 
 - 3_error_bars/prior_draws.png was made before the report fitted the samples a second time
 - 3_error_bars/narrow_lines.png was made before the report fitted the samples a second time

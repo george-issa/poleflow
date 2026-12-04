@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- The sum rule G(0) + G(β) = 1 is allowed four standard errors of the sum
+  over the bins where that is more than 0.005. Data with independent noise at
+  the two ends were refused before.
+- The warnings about the trained range fire at its edges (β from 1 to 20,
+  relative error bars from 1e-5 to 3e-2). They fired at half and twice these.
+- The band table of a checkpoint can be inside the `.pt`
+  (`scripts/step3/pack_checkpoint.py`). The report and `poleflow info` say
+  when a checkpoint came without its table.
+- `--sigma-floor` on the command line. The options of the earlier
+  latent-variable model are grouped apart in `--help`.
+- `report.npz.json` is strict JSON: open-ended window edges are `"-inf"` and
+  `"inf"`, and values that are not numbers are `null`.
+- The coverage numbers the report prints are those of the README: the first
+  table with and without the second fit, and bins far from Gaussian with and
+  without `--discrete`.
+- The summary of the bins says when the sign of G was changed. A file that is
+  not a checkpoint, and bins that are not a table of numbers, are refused in
+  one line. Output is written line by line when redirected.
+- The scripts read the Holstein data from `POLEFLOW_HOLSTEIN_DATA`.
 - The package and the command are renamed from `spevae` to `poleflow`, and
   the repository from `continue-flow` to `poleflow`.
 - Bins that stop at β − Δτ are read: G(β) = 1 − G(0) is appended

@@ -57,21 +57,31 @@ G(τ) bins ──▶ flow model ──▶ 200 pole sets ──▶ fit each to th
 - **Intervals** — quantiles of the samples. With a second fit each interval
   spans the intervals of both fits, so it is never narrower than without it.
   For windows with sharp edges, which the report prints second, the quantiles
-  are corrected by a table fitted on held-out draws of the training prior.
+  are corrected by a table fitted on held-out draws of the training prior. The
+  table belongs to the checkpoint (see Checkpoint).
 - **Range allowed by the data alone** — two linear programs per window over
   all non-negative, normalised spectra whose G(τ) stays within the error bars.
 
 Every sample satisfies these by construction: causality (all poles in the
-lower half-plane), positive weights that sum to the measured norm, a zero sum
-of the imaginary parts of the residues (the 1/ω² tail), and a minimum width of
-0.1π/β for every pole that is not a zero-width line. Positivity of A(ω) at
-every ω is not imposed on the samples (see Known limits).
+lower half-plane), weights that sum to the measured norm, a zero sum of the
+imaginary parts of the residues (the 1/ω² tail), and a minimum width for every
+pole that is not a zero-width line. The minimum width is 0.1π/β. Where the
+data ask for narrower features the report lowers it by a factor of 4 and says
+so in a warning. Positivity of A(ω) at every ω is not imposed on the samples
+(see Known limits).
 
 ## Setup
 
 ```bash
 conda env create -f environment.yml
 conda activate poleflow
+pip install -e ".[dev]"
+```
+
+or, without conda (Python 3.10 or later):
+
+```bash
+python -m venv venv && source venv/bin/activate
 pip install -e ".[dev]"
 ```
 
@@ -85,9 +95,14 @@ poleflow continue --bins mybins.txt --beta 8.0 --checkpoint flow.pt \
 `--bins` is a whitespace-delimited text file with one row per bin and one
 column per time slice, τ = 0 … β. A file that stops at β − Δτ is read too:
 G(β) = 1 − G(0) is appended in every bin, and the printed summary says so. The
-sign convention is detected from the sum rule G(0) + G(β) = 1. The run stops
-with the reason if the data fit no convention: a spin-summed G, a transposed
-file, a value that is not a number.
+sign convention is detected from the sum rule G(0) + G(β) = 1, and the summary
+says when the sign was changed. The run stops with the reason if the data fit
+no convention: a spin-summed G, a transposed file, a value that is not a
+number. The sum may differ from 1 by 0.005, or by four standard errors of the
+sum over the bins where that is more. If the grid or the sign is known, state
+it: `--endpoint included` or `--endpoint missing`, `--sign-flip` or
+`--no-sign-flip`. β is not checked against the data: with a wrong `--beta` the
+report comes out with a rescaled frequency axis and no warning.
 
 Write the bins with all their digits. Where G(τ) is small, a file with six
 decimals holds the same rounded value in most bins; such time slices are left
@@ -95,8 +110,19 @@ out of the fit and the report says how many. If fewer than a quarter are left
 the run stops. At least 4 bins are needed, and 16 for the report to check
 that their error bars can be trusted.
 
+A run takes 20 s to 5 min on a laptop, longer at large β and with many time
+slices. `--samples` sets the number of samples (200), `--seed` their seed, and
+`--sigma-floor` a floor on the relative error bars for systematic errors that
+are not in the bins.
+
 The output on real DQMC bins of the half-filled Hubbard dimer (U = 4, β = 8,
-400 bins, the file in `src/poleflow/evaluation/fixtures/`):
+400 bins). The bins are in the repository and are written as text with
+
+```python
+import numpy as np
+bins = np.load("src/poleflow/evaluation/fixtures/hubbard_dimer_U4_b8.npz")["bins"]   # 400 bins, 161 time slices
+np.savetxt("mybins.txt", bins)
+```
 
 ```
 posterior from 200 of 200 samples (100% accepted, ...)
@@ -138,8 +164,17 @@ estimate, and with bins like these it allows 15 error bars. In the second
 table the exact weights are 0.073, 0.426, 0.001, 0, 0.001, 0.426 and 0.073, all
 inside their intervals.
 
-- **fit** — how many samples fit the bins, and how well. A value of 1 is a fit
-  as good as the noise allows.
+- **fit** — how many samples fit the bins, and how well. The target is the χ²
+  the exact G(τ) would score against these bins, printed in the summary of the
+  bins above the report ("the exact G(tau) would score chi2 = ..."). It is
+  measured on bins held out of the covariance estimate. A ratio of 1 is a fit
+  as good as the noise allows; with few bins per time slice the samples fit
+  the mean of all bins closer than that, as here.
+- **the first line** — of the accepted samples, how many fitted as the model
+  proposed them, how many were given one more pole to reach the data, and how
+  many were restarted from a sample that fits.
+- **firmer** — printed when the samples were fitted a second time (see Two
+  options of the fit).
 - **resolution** — what the data can resolve, from the kernel, the time grid
   and the error bars. The windows of the first table follow from it; `--edges`
   sets other edges.
@@ -153,13 +188,25 @@ inside their intervals.
   not trained on, error bars smaller than the systematic errors, inputs outside
   the trained range, every pole in use.
 
-`report.npz` holds A(ω) on a grid and every accepted pole set. `A_curve` is
-the spectrum to plot, the curve of the figure, and its area is the whole
-spectral weight. `A_q05` to `A_q95` are quantiles of the samples taken at each
-frequency separately. They form a band; none of them is a spectrum, and the
-area under the median `A_q50` is well below 1 where the samples put a narrow
-peak at slightly different places.
+`report.npz` holds A(ω) on a grid (`omega`) and every accepted pole set.
+`A_curve` is the spectrum to plot, the curve of the figure, with its band
+`A_curve_q05` and `A_curve_q95`. Its area is the spectral weight inside the
+grid: −10 to 10 on the command line, set with `--omega-min`, `--omega-max` and
+`--n-omega`. Widen the grid if the spectrum reaches further; the window tables
+do not depend on it. `A_q05` to `A_q95` are quantiles of the samples taken at
+each frequency separately. They form a band; none of them is a spectrum, and
+the area under the median `A_q50` is well below 1 where the samples put a
+narrow peak at slightly different places. The pole sets are `poles_omega`,
+`poles_gamma` (half-widths; zero marks a zero-width line), `residues_re` and
+`residues_im`, one row per sample, and `chi2` is the misfit of each.
 `report.npz.json` holds the window tables, the warnings and the diagnostics.
+An open-ended window has the edge `"-inf"` or `"inf"`.
+
+The first table can be filled for any other spectrum, a theory curve or
+another method's answer, given on a frequency grid:
+`report.resolution.weights_of_density(omega, A, windows)`, with the windows of
+`report.resolved`. An edge of that table is a smooth step: the ± after it is
+the standard deviation of the Gaussian that the step integrates.
 
 The figure draws the mean of the samples and their 90% band. The samples put
 narrow features at slightly different places, so each one is first smoothed
@@ -178,7 +225,13 @@ flow = load_flow("flow.pt")
 bins = read_text_bins("mybins.txt", beta=8.0)
 report = continue_measured(flow, bins)
 print(report.summary())
+report.save("report.npz")             # and report.npz.json
+report.plot("report.png")
+curve = report.curve()                # mean, q05, q95 on report.omega
 ```
+
+In Python the frequency grid is −8 to 8 unless `omega=` is given. The sum rule
+is not enforced there: check `bins.check_sum_rule()`.
 
 Readers for other formats are in `poleflow.data`: SmoQyDQMC simulation
 directories, the Holstein cubes, and long-format `[tau_index, G, err]` text.
@@ -195,7 +248,10 @@ The data often cannot tell a line from a narrow peak, or many close lines from
 a continuous band. The statement settles it. Features at the minimum width are
 fitted as zero-width lines, and the intervals allow every other feature to be
 one sharp line. Do not use it for an extended system: it puts lines where
-there are none and makes the intervals about ten times wider than needed.
+there are none and makes the intervals about ten times wider than needed. The
+statement does not repair error bars that cannot be trusted: on the DQMC dimer
+at β = 8, whose bins are far from Gaussian, fewer sharp windows hold with it
+than without (see the table of DQMC runs below).
 
 Without the statement, zero-width lines are fitted only when the data reject
 peaks of the model's minimum width. This happens at relative error bars near
@@ -207,8 +263,10 @@ peaks of the model's minimum width. This happens at relative error bars near
 fitted a second time, held more firmly to where the model put it. This is the
 default because it lowers the error of the mean spectrum on smooth spectra
 (see the tests below), and it takes up to twice as long. With this option the
-report is that of the first fit alone. The rows of both tables hold the
-intervals of each fit (`second_fit`, `first_fit` in `report.npz.json`).
+report is that of the first fit alone. Without it, where a second fit was
+made, the report says so in a line that starts with "firmer", and the rows of
+both tables in `report.npz.json` also hold the intervals of each fit
+(`second_fit` and `first_fit`: the 5%, 25%, 75% and 95% quantiles).
 
 **`--positive`.** Every sample is fitted once more in a form that cannot go
 negative, A(ω) = |Σ c_p / (ω − E_p)|², and the curve and the samples are those
@@ -217,20 +275,34 @@ ACT100 it halves the error. Do not use it for broad features. A peak narrower
 than the data resolve is then drawn as a few sharp ones, and on Gaussian peaks
 of ACT100 the error is 1.2 to 1.4 times larger. The data do not tell the two cases apart, so
 the option is off unless asked for. The intervals are those of the first fit,
-widened to span the positive samples.
+widened to span the positive samples (stored as `second_fit` in the rows). The
+saved pole sets are then an expansion of the positive form, and single
+residues in `residues_re` can be negative.
 
 ### Checkpoint
 
-No trained checkpoint is published yet. The training recipe is
-`scripts/step3/run_lines.sh`, with the label bank from
-`scripts/step3/build_physics_bank.py`. It takes about three hours on an Apple
-GPU.
+No trained checkpoint is published yet, so the commands above cannot be run
+from a fresh clone today.
+
+A checkpoint is the weights (`.pt`) and a band table, the file
+`<checkpoint>.bands.json` beside it or the same table inside the `.pt`
+(`scripts/step3/pack_checkpoint.py` writes the two as one file). Without the
+table the second table of the report states plain sample quantiles and says
+so. `poleflow info --checkpoint flow.pt` shows whether a table is there.
+
+The training recipe is `scripts/step3/run_lines.sh`. It is not yet a single
+command: it needs a label bank built in two passes of
+`scripts/step3/build_physics_bank.py` (the smooth and lattice families, then
+the line families with `--base`), it trains on an Apple GPU (`--device mps`,
+about three hours), and its judges use an earlier checkpoint of the
+latent-variable model that is not published either.
 
 ## Trained range
 
 Fermionic G(τ), β from 1 to 20, relative error bars from 1e-5 to 3e-2, Δτ from
 0.02 to 0.5, up to 401 time slices. Outside this range the report prints a
-warning.
+warning. The relative error bar is the error bar of G(τ) over the largest
+value of G, and the report takes its median over the time slices.
 
 ## Tests against exact answers
 
@@ -276,7 +348,7 @@ are Gaussians of width 0.02.
 
 At error bars of 1e-3 this model has the lowest error on both kinds of peaks.
 At 1e-4 StochSK is ahead on Gaussian peaks (lower on 13 of 20 tests) and level
-on narrow peaks. `--positive` (see below) halves the error on narrow peaks and
+on narrow peaks. `--positive` (see Usage) halves the error on narrow peaks and
 raises it on Gaussian peaks. StochOM takes 12 hours per test and was run on 5
 tests of each kind at 1e-3: 0.093 and 0.054, against 0.064 and 0.084 for this
 model on the same tests (0.045 on the narrow peaks with `--positive`).
@@ -331,8 +403,9 @@ third of MaxEnt's error on lattice spectra at the five settings below.
 | β = 16, error bar 1e-3 | 0.072 / 0.213 | 20 of 20 | 0.181 / 0.333 | 12 of 12 |
 
 On lattice spectra the model has the lower error on 19 or 20 of 20 at each of
-these settings. At error bars of 1e-2 the second fit costs a tenth (0.343
-against 0.302 with the first fit alone). Seven more settings at the edges of
+these settings. At error bars of 1e-2 the second fit costs about a tenth: the
+mean error is 0.343 against 0.302 with the first fit alone, and the ratio
+spectrum by spectrum is 1.09 (see Known limits). Seven more settings at the edges of
 the trained range are in `docs/TRAINING.md`. Over all twelve, on line spectra
 the model is ahead of MaxEnt at eight settings and level with it at four.
 
@@ -369,6 +442,11 @@ and 90% intervals hold the exact weight this often:
 | the same, stated to be discrete | 0.74 | 0.95 |
 | bands of 16 to 256 random lines, β = 8 | 0.45 | 0.79 |
 | the same, stated to be discrete | 0.84 | 0.99 |
+
+Over the twelve settings of the exactly diagonalised line spectra the 90%
+interval holds 0.70 to 0.92 of the time at the defaults and 0.92 to 0.98 when
+the spectrum is stated to be discrete. These are the numbers the report prints
+when it asks whether the system is a finite cluster.
 
 Three real DQMC runs of exactly solvable clusters (SmoQyDQMC, U = 4, 400 bins).
 The columns after MaxEnt count the windows whose 90% interval holds the exact
@@ -467,7 +545,9 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
   clusters at β = 8 were continued from 25 to 200 of their 400 bins, and the
   report warned on every subset. The 90% intervals of the first table held
   the exact weight 0.85 to 0.98 of the time on the dimer. On the ring they
-  held 0.84 and 0.87 at 100 and 200 bins, and 0.71 and 0.67 at 25 and 50. On
+  held 0.84 and 0.87 at 100 and 200 bins, and 0.71 and 0.67 at 25 and 50. With
+  sharp edges the 90% intervals held 0.57 to 0.76 of the time. Stated to be
+  discrete, the two ranges are 0.62 to 0.89 and 0.60 to 0.95. On
   Gaussian bins drawn around the exact G(τ) of the dimer with the same
   covariance they hold 0.93 to 0.98. With all 400 bins of the two runs, three
   of the 18 windows of the first table are missed, by 0.003 of the weight or
@@ -525,8 +605,10 @@ pytest -n auto
 ```
 
 The suite checks the physics (kernel, sum rules, causality, the positivity
-certificate), the readers, the fit, and the report. The tests of the report
-need a trained checkpoint and are skipped without one.
+certificate), the readers, the fit, and the report. It takes one to two
+minutes on a fresh clone. The tests of the report need trained checkpoints at
+fixed paths under `out/` (named in the tests), which are not published, and
+are skipped without them.
 
 ## References
 

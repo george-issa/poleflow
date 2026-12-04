@@ -9,8 +9,10 @@ pip install -e ".[dev]"
 pytest -n auto
 ```
 
-The tests take about seven minutes on a laptop. The tests of the posterior
-report need a trained flow checkpoint and are skipped without one.
+The tests take one to two minutes on a fresh clone, and 10 to 25 minutes
+with the trained checkpoints in place: the tests of the posterior report need
+them at fixed paths under `out/` (named in the tests) and are skipped without
+them.
 
 ## Reporting a problem
 
