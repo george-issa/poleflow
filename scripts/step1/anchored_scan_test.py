@@ -11,6 +11,10 @@ from poleflow.physics.consolidate import rank_scan
 from poleflow.losses import spectral_w1
 from poleflow.data.noise import NoiseModel, sample_correlated_noise
 from poleflow.data.readers import read_gissa_cube
+import os
+
+# the Holstein DQMC data are not in the repository: point this at the folder that holds them
+HOLSTEIN_DATA = os.environ.get("POLEFLOW_HOLSTEIN_DATA", "data/holstein")
 
 beta = 8.0
 quad = SpectralQuadrature.for_beta(beta)
@@ -67,7 +71,7 @@ for name, truth in [("fano band", mk((0.3+ks*1.2).tolist(), [0.5]*5, [0.2]*5,
     A_anchor = zr.poles.to_dimensionless(beta).spectral(quad.nodes.to(torch.float64))
     run(name, zr.poles, A_anchor, G, x, sigma, isr, truth, w=0.5)
 
-CUBE = "/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/gIssa/for_george_ac.jld2"
+CUBE = os.path.join(HOLSTEIN_DATA, "for_george_ac.jld2")
 mg = read_gissa_cube(CUBE, beta=8.0, omega=1.0, n=1.0, lam=0.325)
 cov = mg.covariance(1e-10, method="structured")
 sl = mg.statistical_slices

@@ -4,6 +4,10 @@ from poleflow import load_model
 from poleflow.physics.poles import PoleSet
 from poleflow.physics.consolidate import rank_scan
 from poleflow.data.readers import read_gissa_cube
+import os
+
+# the Holstein DQMC data are not in the repository: point this at the folder that holds them
+HOLSTEIN_DATA = os.environ.get("POLEFLOW_HOLSTEIN_DATA", "data/holstein")
 beta = 8.0
 art = json.load(open("out/step1/prior_start.json"))
 h = next(c for c in art["cases"] if c["name"] == "Holstein")
@@ -13,7 +17,7 @@ h = next(c for c in art["cases"] if c["name"] == "Holstein")
 # old path. Simplest honest gate: scan the w=2 result -- rerun that one refit.
 from poleflow.refine import refine_latent, RefineConfig, manifold_refit
 model = load_model("out/step1/s1_metric.pt")
-CUBE = "/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/gIssa/for_george_ac.jld2"
+CUBE = os.path.join(HOLSTEIN_DATA, "for_george_ac.jld2")
 mg = read_gissa_cube(CUBE, beta=8.0, omega=1.0, n=1.0, lam=0.325)
 cov = mg.covariance(1e-10, method="structured")
 sl = mg.statistical_slices

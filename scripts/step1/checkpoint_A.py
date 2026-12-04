@@ -9,9 +9,13 @@ from poleflow.refine import RefineConfig, refine_latent
 from poleflow.physics.templates import (TemplateFit, fit_ladder, ladder_starts,
                                       fit_peaks, peak_starts, fit_edged_band,
                                       fit_mirrored_peaks, select_model)
+import os
 
-CUBE = "/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/gIssa/for_george_ac.jld2"
-DOS = "/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/gIssa/george_DOS.jld2"
+# the Holstein DQMC data are not in the repository: point this at the folder that holds them
+HOLSTEIN_DATA = os.environ.get("POLEFLOW_HOLSTEIN_DATA", "data/holstein")
+
+CUBE = os.path.join(HOLSTEIN_DATA, "for_george_ac.jld2")
+DOS = os.path.join(HOLSTEIN_DATA, "george_DOS.jld2")
 beta, omega, nfill, lam = 8.0, 1.0, 1.0, 0.325
 try:
     mg = read_gissa_cube(CUBE, beta=beta, omega=omega, n=nfill, lam=lam,

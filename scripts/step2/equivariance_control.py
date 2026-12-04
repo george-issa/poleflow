@@ -22,6 +22,10 @@ import torch
 
 from poleflow import load_model
 from poleflow.models.equivariant import MirrorSymmetrized, union_half
+import os
+
+# the Holstein DQMC data are not in the repository: point this at the folder that holds them
+HOLSTEIN_DATA = os.environ.get("POLEFLOW_HOLSTEIN_DATA", "data/holstein")
 
 torch.set_num_threads(2)
 TAG, CKPT, PART = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -61,8 +65,7 @@ if PART == "holstein":
     from poleflow.data.readers import read_gissa_cube
     from poleflow.models.equivariant import reflect_tau
     from poleflow.refine import RefineConfig, refine_latent
-    CUBE = ("/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/"
-            "gIssa/for_george_ac.jld2")
+    CUBE = os.path.join(HOLSTEIN_DATA, "for_george_ac.jld2")
     mg = read_gissa_cube(CUBE, beta=8.0, omega=1.0, n=1.0, lam=0.325)
     # scale reference: how far apart the mirrored model's two codes start
     with torch.no_grad():

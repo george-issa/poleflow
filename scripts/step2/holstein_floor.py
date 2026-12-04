@@ -17,9 +17,12 @@ sys.path.insert(0, "src")
 from poleflow import load_model
 from poleflow.data.readers import read_gissa_cube
 from poleflow.refine import RefineConfig, refine_latent
+import os
 
-CUBE = ("/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/"
-        "gIssa/for_george_ac.jld2")
+# the Holstein DQMC data are not in the repository: point this at the folder that holds them
+HOLSTEIN_DATA = os.environ.get("POLEFLOW_HOLSTEIN_DATA", "data/holstein")
+
+CUBE = os.path.join(HOLSTEIN_DATA, "for_george_ac.jld2")
 OUT = Path("out/step2/holstein_floor.json")
 
 mg = read_gissa_cube(CUBE, beta=8.0, omega=1.0, n=1.0, lam=0.325)

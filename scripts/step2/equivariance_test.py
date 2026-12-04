@@ -36,6 +36,10 @@ from poleflow.models.equivariant import MirrorSymmetrized, mirror_poles, reflect
 from poleflow.physics import PoleGreens, SpectralQuadrature
 from poleflow.physics.poles import PoleSet
 from poleflow.refine import RefineConfig, refine_latent, z_descend
+import os
+
+# the Holstein DQMC data are not in the repository: point this at the folder that holds them
+HOLSTEIN_DATA = os.environ.get("POLEFLOW_HOLSTEIN_DATA", "data/holstein")
 
 torch.set_num_threads(2)
 TAG, CKPT, PART = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -214,8 +218,7 @@ def run_streams():
 # -------------------------------------------------------------- holstein --- #
 def run_holstein():
     from poleflow.data.readers import read_gissa_cube
-    CUBE = ("/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/"
-            "gIssa/for_george_ac.jld2")
+    CUBE = os.path.join(HOLSTEIN_DATA, "for_george_ac.jld2")
     mg = read_gissa_cube(CUBE, beta=8.0, omega=1.0, n=1.0, lam=0.325)
     rep = {}
     for mname, m in (("f", f), ("F", F)):

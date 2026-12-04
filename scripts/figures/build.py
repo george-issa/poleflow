@@ -52,7 +52,8 @@ COPIES = (
      "Real DQMC bins of the half-filled Hubbard dimer (U = 4, beta = 8, 400 bins), whose spectrum is known "
      "exactly: four lines.",
      "Left: measured minus exact G(tau) in units of the error bar. Middle: the reconstructions on the exact "
-     "lines. Right: cumulative weight, where the area between a curve and the black steps is the error."),
+     "lines. Right: cumulative weight, where the area between a curve and the black steps is the error. "
+     "The curve labelled VAE latent MAP is the earlier latent-variable model, kept for comparison."),
     ("2_real_data", "hubbard_dimer_dqmc_stated_discrete.png",
      ("out/dqmc/{m}_discrete/dimer_judge.png",),
      "The same dimer bins with the spectrum stated to be discrete (`poleflow continue --discrete`): the four "
@@ -137,8 +138,9 @@ COPIES = (
      "this figure is about, are reported the same way now; the flagged ones are in zero_width_lines.png."),
     ("2_real_data", "dqmc_few_bins.png", ("out/dqmc/bin_count_{m}/bin_count.png",),
      "The three DQMC runs with known answers, continued from subsets of 25 to 200 of their 400 bins. In "
-     "the windows the data resolve the 90% intervals hold on the dimer at every number of bins and on the "
-     "ring from 100 bins; with sharp edges they are short at beta = 8. At beta = 8 rare bins carry the "
+     "the windows the data resolve the 90% intervals hold the exact weight 0.85 to 0.98 of the time on the "
+     "dimer at beta = 8, and on the ring 0.84 and 0.87 at 100 and 200 bins and 0.71 and 0.67 at 25 and 50; "
+     "with sharp edges they are short at beta = 8 (0.57 to 0.76). At beta = 8 rare bins carry the "
      "mean, an error bar taken from few of them is too small, and the report warns on every subset.",
      "One row per run. First panel: share of sharp windows whose exact weight lies inside the stated 90% "
      "(filled) and 50% (open) intervals, at the defaults (blue) and with the spectrum stated to be discrete "
@@ -268,7 +270,7 @@ def main():
     summ = K.fig(src, d1) if src.exists() else {}
     lines += ["## 1_known_answers", "",
               "Spectra with an exact answer, given noise and continued with `continue_posterior` at its "
-              "defaults (the call a user makes) and with MaxEnt on the same data. Blue: the curve the report's "
+              "defaults (the report of `poleflow continue`, here for a G(tau) with given error bars) and with MaxEnt on the same data. Blue: the curve the report's "
               "figure draws, the mean of the samples and their 90% band. Its area is the whole spectral weight. "
               "Grey: MaxEnt. Black: exact. Panel titles give the error of each; a red title marks a "
               "spectrum where MaxEnt is the lower.", "",
@@ -314,7 +316,8 @@ def main():
                          "the line-spectrum headroom were made on the `F3_60k` trainings (the same recipe "
                          "without exact line spectra as targets) and are not redrawn per model."}
     done = {"1_known_answers"}                      # its section is open: these follow the galleries
-    for folder, name, cands, what, how in COPIES:
+    # one section per folder, whatever the order of the list
+    for folder, name, cands, what, how in sorted(COPIES, key=lambda c: c[0]):
         if folder not in done:
             lines += [f"## {folder}", "", heads[folder], ""]
             done.add(folder)
@@ -345,7 +348,7 @@ def main():
             missing.append(f"{folder}/{name} is from the run of another model ({owner})")
         if earlier:
             missing.append(f"{folder}/{name} was {mark}")
-    lines += ["## Not in this folder yet", ""]
+    lines += ["## Not redrawn for this model or run", ""]
     lines += [f"- {m}" for m in missing] or ["Nothing: every figure above was made with this model."]
     lines.append("")
     (dest / "README.md").write_text("\n".join(lines))

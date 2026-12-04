@@ -22,8 +22,11 @@ import torch
 from poleflow.data.readers import read_gissa_cube
 from poleflow.evaluation import cases
 
+# the Holstein DQMC data are not in the repository: point this at the folder that holds them
+HOLSTEIN_DATA = os.environ.get("POLEFLOW_HOLSTEIN_DATA", "data/holstein")
+
 CUBE_DIR = (sys.argv[1] if len(sys.argv) > 1 else
-            "/Users/gissa/Documents/AC/SPE-AC-VAE-old/Data/datasets/real/gIssa")
+            HOLSTEIN_DATA)
 CELL = dict(beta=8.0, omega=1.0, n=1.0, lam=0.325)
 
 mg = read_gissa_cube(os.path.join(CUBE_DIR, "for_george_ac.jld2"),
