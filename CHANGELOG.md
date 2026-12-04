@@ -61,6 +61,26 @@
 - The exact weights used by the judges of lattice spectra included a cut of
   the frequency axis. Corrected: the intervals of lattice spectra hold more
   often than was stated.
+- Where the report flags no narrow features, every sample is fitted a second
+  time, held more firmly to where the model put it. The curve, the samples
+  and the means are then those of the second fit, and every interval spans
+  both fits (`second_fit` and `first_fit` in each row of the tables). The
+  error of the mean spectrum is 0.8 of what it was on lattice spectra and on
+  the Gaussian peaks of ACT100, and 0.9 on Lorentzians, Gaussians and pole
+  sets. The intervals are 8 to 20% wider and hold the exact weight more
+  often. A report takes up to twice as long. `--no-second-fit`
+  (`firm=False`) gives the report as it was.
+- `--positive` (`positive=True`) fits every sample once more in a form that
+  cannot go negative, A = |Σ c_p / (ω − E_p)|²
+  (`poleflow.models.amplitude`). It halves the error on narrow peaks and line
+  spectra and raises it on broad peaks, so it is off unless asked for.
+- The fit stage of the report is its own module, `poleflow.fitting`
+  (`fit_samples`, `FitOptions`, `FitResult`). `poleflow.posterior` keeps the
+  constants, the tables and the warnings. Reports are unchanged to the last
+  bit.
+- `scripts/run_gates.sh` runs every judge of the report for one checkpoint.
+- `scripts/acflow/exact_spectra.py` runs the solvers of ACFlow and the report
+  on the lattice and line spectra with exact answers.
 
 ## 0.1.0
 

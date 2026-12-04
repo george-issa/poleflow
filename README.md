@@ -45,15 +45,19 @@ G(τ) bins ──▶ flow model ──▶ 200 pole sets ──▶ fit each to th
   output, trained by flow matching on pole mixtures, smooth bands and exactly
   solvable models. About one million parameters.
 - **Fit** — Levenberg–Marquardt on the pole parameters against the
-  covariance-whitened χ² of the data.
+  covariance-whitened χ² of the data, each sample against its own redraw of
+  the data. Where the report flags nothing narrow, the samples are fitted a
+  second time from the same proposals with a firmer pull towards them, and
+  the curve and the samples are those of the second fit.
 - **Windows** — the kernel, the time grid and the error bars fix how finely the
   data resolve the frequency axis: about π/β at ω = 0 and about half of |ω|
   away from it. The edges of the report's windows are that soft, so the weight
   in a window does not depend on which side of an edge a line sits. Better data
   give more and narrower windows.
-- **Intervals** — quantiles of the samples. For windows with sharp edges, which
-  the report prints second, they are corrected by a table fitted on held-out
-  draws of the training prior.
+- **Intervals** — quantiles of the samples. With a second fit each interval
+  spans the intervals of both fits, so it is never narrower than without it.
+  For windows with sharp edges, which the report prints second, the quantiles
+  are corrected by a table fitted on held-out draws of the training prior.
 - **Range allowed by the data alone** — two linear programs per window over
   all non-negative, normalised spectra whose G(τ) stays within the error bars.
 
@@ -197,6 +201,24 @@ Without the statement, zero-width lines are fitted only when the data reject
 peaks of the model's minimum width. This happens at relative error bars near
 1e-5, and the report says so in a warning.
 
+### Two options of the fit
+
+**`--no-second-fit`.** Where the report flags nothing narrow, every sample is
+fitted a second time, held more firmly to where the model put it. This is the
+default because it lowers the error of the mean spectrum on smooth spectra
+(see the tests below), and it takes up to twice as long. With this option the
+report is that of the first fit alone. The rows of both tables hold the
+intervals of each fit (`second_fit`, `first_fit` in `report.npz.json`).
+
+**`--positive`.** Every sample is fitted once more in a form that cannot go
+negative, A(ω) = |Σ c_p / (ω − E_p)|², and the curve and the samples are those
+of this fit. Use it for a few lines or narrow peaks: on the narrow peaks of
+ACT100 it halves the error. Do not use it for broad features. A peak narrower
+than the data resolve is then drawn as a few sharp ones, and on Gaussian peaks
+of ACT100 the error is 1.2 to 1.4 times larger. The data do not tell the two cases apart, so
+the option is off unless asked for. The intervals are those of the first fit,
+widened to span the positive samples.
+
 ### Checkpoint
 
 No trained checkpoint is published yet. The training recipe is
@@ -220,32 +242,56 @@ error of the weight in a window, for this model / MaxEnt on the same data.
 
 | spectra | number | 50% interval holds | 90% interval holds | error: this model / MaxEnt |
 |---|---|---|---|---|
-| exact lattice spectra | 240 | 0.64 | 0.97 | 0.0007 / 0.0033 |
-| exactly diagonalised lines | 288 | 0.64 | 0.96 | 0.0009 / 0.0031 |
-| bands of 4 to 512 random lines | 288 | 0.59 | 0.96 | 0.0005 / 0.0012 |
-| Lorentzians, Gaussians, pole sets | 280 | 0.58 | 0.94 | 0.0006 / 0.0023 |
-| held-out draws of the training prior | 2304 | 0.58 | 0.94 | |
+| exact lattice spectra | 240 | 0.74 | 0.99 | 0.0007 / 0.0033 |
+| exactly diagonalised lines | 288 | 0.65 | 0.96 | 0.0009 / 0.0031 |
+| bands of 4 to 512 random lines | 288 | 0.66 | 0.97 | 0.0006 / 0.0012 |
+| Lorentzians, Gaussians, pole sets | 280 | 0.71 | 0.97 | 0.0006 / 0.0023 |
+| held-out draws of the training prior | 2304 | 0.67 | 0.96 | |
 
-By setting, the 90% intervals hold between 0.89 and 1.00. They are conservative
-at small error bars. The range allowed by the data alone held the exact weight
-in every one of the 8333 windows where it was computed, and is 5 to 8 times
-wider than the 90% interval.
+By setting, the 90% intervals hold between 0.94 and 1.00. The intervals are
+conservative: where nothing narrow is flagged they span two fits (see Model),
+and the 50% interval holds more often than half the time. The range allowed by
+the data alone held the exact weight in every one of the 8346 windows where it
+was computed, and is 5 to 7 times wider than the 90% interval.
 
 ### ACT100
 
 The fixed test set of [ACTest](https://github.com/huangli712/ACTest): the 40
 fermionic spectra that are positive and normalised, at β = 20 with 201 time
 points. W₁ is the area between the reconstructed and the exact cumulative
-spectral weight (in units of ω; lower is better).
+spectral weight (in units of ω; lower is better). For this model it is taken
+on the mean of the samples, `A_mean` in the report file. The other methods are
+the solvers of [ACFlow](https://github.com/huangli712/ACFlow) with the settings
+of the package, and the MaxEnt of ana_cont, on the same data. The narrow peaks
+are Gaussians of width 0.02.
 
-| tests | error bar | W₁: this model / MaxEnt | lower on | window weight: this model / MaxEnt | lower on | 50% / 90% intervals hold |
-|---|---|---|---|---|---|---|
-| Gaussian peaks | 1e-3 | 0.102 / 0.262 | 20 of 20 | 0.0015 / 0.0053 | 20 of 20 | 0.52 / 0.92 |
-| narrow peaks | 1e-3 | 0.140 / 0.431 | 20 of 20 | 0.0013 / 0.0063 | 20 of 20 | 0.53 / 0.90 |
-| Gaussian peaks | 1e-4 | 0.047 / 0.052 | 9 of 20 | 0.0004 / 0.0012 | 19 of 20 | 0.55 / 0.94 |
-| narrow peaks | 1e-4 | 0.060 / 0.132 | 18 of 20 | 0.0003 / 0.0016 | 19 of 20 | 0.68 / 0.97 |
+| W₁ of the mean spectrum | Gaussian peaks, 1e-3 | narrow peaks, 1e-3 | Gaussian peaks, 1e-4 | narrow peaks, 1e-4 | time per test |
+|---|---|---|---|---|---|
+| this model | 0.080 | 0.142 | 0.038 | 0.061 | 1 to 3 min |
+| this model, `--positive` | 0.099 | 0.075 | 0.052 | 0.037 | 2 to 6 min |
+| StochSK (ACFlow) | 0.091 | 0.157 | 0.029 | 0.056 | 25 min |
+| StochAC (ACFlow) | 0.115 | 0.221 | 0.052 | 0.110 | 15 to 18 min |
+| MaxEnt (ACFlow) | 0.172 | 0.336 | 0.039 | 0.096 | 1 s |
+| MaxEnt (ana_cont) | 0.262 | 0.431 | 0.052 | 0.132 | 1 s |
+
+At error bars of 1e-3 this model has the lowest error on both kinds of peaks.
+At 1e-4 StochSK is ahead on Gaussian peaks (lower on 13 of 20 tests) and level
+on narrow peaks. `--positive` (see below) halves the error on narrow peaks and
+raises it on Gaussian peaks. StochOM takes 12 hours per test and was run on 5
+tests of each kind at 1e-3: 0.093 and 0.054, against 0.064 and 0.084 for this
+model on the same tests (0.045 on the narrow peaks with `--positive`).
+
+The weight in the windows the data resolve, without `--positive`:
+
+| tests | error bar | error: this model / StochSK / MaxEnt (ACFlow) | 50% / 90% intervals hold |
+|---|---|---|---|
+| Gaussian peaks | 1e-3 | 0.0015 / 0.0014 / 0.0038 | 0.67 / 0.97 |
+| narrow peaks | 1e-3 | 0.0014 / 0.0017 / 0.0049 | 0.56 / 0.93 |
+| Gaussian peaks | 1e-4 | 0.0004 / 0.0005 / 0.0008 | 0.65 / 0.98 |
+| narrow peaks | 1e-4 | 0.0003 / 0.0004 / 0.0011 | 0.68 / 0.97 |
 
 The range allowed by the data alone held the exact weight in all 800 windows.
+None of the other methods states an interval.
 
 ### Basic spectra
 
@@ -257,13 +303,13 @@ the exact weight, over four settings.
 
 | spectrum | β = 8, error bar 1e-3 | β = 8, error bar 1e-4 | intervals hold |
 |---|---|---|---|
-| 1 Lorentzian | 0.0034 / 0.0080 | 0.0015 / 0.0073 | 0.64 / 0.98 |
-| 2 Lorentzians | 0.0044 / 0.0138 | 0.0015 / 0.0091 | 0.63 / 0.99 |
-| 3 Lorentzians | 0.0082 / 0.0130 | 0.0028 / 0.0088 | 0.62 / 0.95 |
-| 1 Gaussian | 0.0130 / 0.0119 | 0.0079 / 0.0025 | 0.72 / 0.97 |
-| 2 Gaussians | 0.0095 / 0.0113 | 0.0049 / 0.0031 | 0.68 / 0.99 |
-| 3 Gaussians | 0.0109 / 0.0126 | 0.0055 / 0.0062 | 0.60 / 0.95 |
-| pole set, 3 to 8 poles | 0.0075 / 0.0107 | 0.0040 / 0.0072 | 0.60 / 0.96 |
+| 1 Lorentzian | 0.0015 / 0.0080 | 0.0011 / 0.0073 | 0.72 / 0.99 |
+| 2 Lorentzians | 0.0041 / 0.0138 | 0.0016 / 0.0091 | 0.75 / 1.00 |
+| 3 Lorentzians | 0.0063 / 0.0130 | 0.0026 / 0.0088 | 0.76 / 0.96 |
+| 1 Gaussian | 0.0110 / 0.0119 | 0.0078 / 0.0025 | 0.81 / 0.99 |
+| 2 Gaussians | 0.0086 / 0.0113 | 0.0047 / 0.0031 | 0.77 / 1.00 |
+| 3 Gaussians | 0.0116 / 0.0126 | 0.0058 / 0.0062 | 0.72 / 0.95 |
+| pole set, 3 to 8 poles | 0.0058 / 0.0107 | 0.0034 / 0.0072 | 0.75 / 0.97 |
 
 ### Lattice and line spectra
 
@@ -272,35 +318,57 @@ bands, BCS, Falicov–Kimball and others); line spectra are exactly diagonalised
 atoms and clusters.
 
 W₁ counts weight by how far it is misplaced, so it is sensitive to tails, which
-the pole model has built in and MaxEnt does not. On the window-weight error of
-the table above, this model has about half of MaxEnt's error on lattice spectra
-at β = 8 and 16, and 0.8 of it at β = 2.
+the pole model has built in and MaxEnt does not. On the weight in the windows
+the data resolve, which does not have this bias, this model has a sixth to a
+third of MaxEnt's error on lattice spectra at the five settings below.
 
 | setting | lattice: this model / MaxEnt | lower on | lines: this model / MaxEnt | lower on |
 |---|---|---|---|---|
-| β = 8, error bar 1e-3 | 0.090 / 0.229 | 18 of 20 | 0.209 / 0.280 | 10 of 12 |
-| β = 8, error bar 1e-4 | 0.040 / 0.172 | 18 of 20 | 0.124 / 0.124 | 6 of 12 |
-| β = 8, error bar 1e-2 | 0.302 / 0.578 | 20 of 20 | 0.507 / 0.702 | 12 of 12 |
-| β = 2, error bar 1e-3 | 0.132 / 0.465 | 18 of 20 | 0.367 / 0.323 | 5 of 12 |
-| β = 16, error bar 1e-3 | 0.108 / 0.213 | 17 of 20 | 0.185 / 0.333 | 11 of 12 |
+| β = 8, error bar 1e-3 | 0.068 / 0.229 | 20 of 20 | 0.208 / 0.280 | 10 of 12 |
+| β = 8, error bar 1e-4 | 0.029 / 0.172 | 19 of 20 | 0.124 / 0.124 | 6 of 12 |
+| β = 8, error bar 1e-2 | 0.343 / 0.578 | 19 of 20 | 0.515 / 0.702 | 11 of 12 |
+| β = 2, error bar 1e-3 | 0.104 / 0.465 | 19 of 20 | 0.367 / 0.323 | 5 of 12 |
+| β = 16, error bar 1e-3 | 0.072 / 0.213 | 20 of 20 | 0.181 / 0.333 | 12 of 12 |
 
-Seven more settings at the edges of the trained range are in
-`docs/TRAINING.md`. Over all twelve, the model has the lower error on 17 to 20
-of 20 lattice spectra at every setting. On line spectra it is ahead of MaxEnt
-at eight settings and level with it at four.
+On lattice spectra the model has the lower error on 19 or 20 of 20 at each of
+these settings. At error bars of 1e-2 the second fit costs a tenth (0.343
+against 0.302 with the first fit alone). Seven more settings at the edges of
+the trained range are in `docs/TRAINING.md`. Over all twelve, on line spectra
+the model is ahead of MaxEnt at eight settings and level with it at four.
+
+The same spectra against the solvers of ACFlow, with white noise (20 lattice
+and 24 line spectra per setting, ACFlow on a mesh of ±30 with the settings of
+the package). W₁, then the error of the weight in the windows the data
+resolve:
+
+| spectra, error bar | this model | StochSK (ACFlow) | MaxEnt (ACFlow) |
+|---|---|---|---|
+| lattice, β = 8, 1e-3 | 0.076, 0.0015 | 0.254, 0.0034 | 0.327, 0.0042 |
+| lattice, β = 8, 1e-4 | 0.035, 0.0003 | 0.137, 0.0008 | 0.153, 0.0012 |
+| lines, β = 8, 1e-3 | 0.234, 0.0014 | 0.344, 0.0029 | 0.363, 0.0041 |
+| lines, β = 8, 1e-4 | 0.153, 0.0004 | 0.171, 0.0005 | 0.165, 0.0008 |
+
+On lattice spectra this model has the lower W₁ on 19 or 20 of 20 against both.
+On line spectra at 1e-3 it has the lower W₁ on 19 of the 22 tests StochSK
+finished. At 1e-4 the three are level on line spectra: StochSK finished 21 of
+24 tests, and on those this model has the lower W₁ on 8 (0.184 against 0.171)
+and the lower window error on 12. On a narrower mesh of ±20 at 1e-3 StochSK
+improves to 0.212 and 0.270, and this model is still lower on 20 of 20 and 17
+of 24. A test takes 17 to 68 s with this model, 13 to 20 min with StochSK and
+1 to 3 s with MaxEnt.
 
 In windows with sharp edges, the second table of the report, the stated 50%
 and 90% intervals hold the exact weight this often:
 
 | spectra | 50% interval | 90% interval |
 |---|---|---|
-| held-out draws of the training prior | 0.50 | 0.90 |
-| exact lattice spectra | 0.59 | 0.97 |
+| held-out draws of the training prior | 0.59 | 0.93 |
+| exact lattice spectra | 0.73 | 0.99 |
 | exact line spectra that the report flags | 0.62 | 0.91 |
-| exact line spectra that the report does not flag | 0.35 | 0.62 |
-| the same, stated to be discrete | 0.69 | 0.95 |
-| bands of 16 to 256 random lines, β = 8 | 0.36 | 0.76 |
-| the same, stated to be discrete | 0.81 | 0.98 |
+| exact line spectra that the report does not flag | 0.42 | 0.66 |
+| the same, stated to be discrete | 0.74 | 0.95 |
+| bands of 16 to 256 random lines, β = 8 | 0.45 | 0.79 |
+| the same, stated to be discrete | 0.84 | 0.99 |
 
 Three real DQMC runs of exactly solvable clusters (SmoQyDQMC, U = 4, 400 bins).
 The columns after MaxEnt count the windows whose 90% interval holds the exact
@@ -309,12 +377,12 @@ weight.
 | run | W₁: this model | MaxEnt | windows the data resolve | sharp windows | sharp windows with `--discrete` |
 |---|---|---|---|---|---|
 | Hubbard dimer, β = 8 | 0.319 | 0.777 | 8 of 9 | 7 of 7 | 5 of 7 |
-| four-site Hubbard ring, β = 8 | 0.326 | 0.657 | 7 of 9 | 4 of 7 | 7 of 7 |
+| four-site Hubbard ring, β = 8 | 0.330 | 0.657 | 7 of 9 | 4 of 7 | 7 of 7 |
 | Hubbard dimer, β = 2 | 0.413 | 0.350 | 5 of 5 | 7 of 7 | 7 of 7 |
 
 The range allowed by the data alone held in all 23 windows. The misses at
 β = 8 are by 0.003 of the weight or less, and the report warns on both runs
-that their bins are far from Gaussian. With `--discrete` W₁ is 0.291, 0.326 and
+that their bins are far from Gaussian. With `--discrete` W₁ is 0.291, 0.330 and
 0.331.
 
 ### A DQMC dataset without exact answers
@@ -331,13 +399,13 @@ On the other runs the report warns.
 
 | on the 201 usable runs | this model | SmoQyDEAC | MaxEnt |
 |---|---|---|---|
-| χ² / target with the covariance of the bins | 0.97 | 2.39 | 0.94 |
-| same with plain error bars | 0.68 | 0.65 | 0.09 |
+| χ² / target with the covariance of the bins | 1.12 | 2.39 | 0.94 |
+| same with plain error bars | 0.73 | 0.65 | 0.09 |
 | window weight inside the range allowed by the data alone | | 0.996 | 1.000 |
-| window weight inside the report's 90% interval | | 0.61 | 0.96 |
+| window weight inside the report's 90% interval | | 0.69 | 0.98 |
 
 The three methods agree within what the data allow. SmoQyDEAC is outside the
-report's 90% interval in 39% of the windows. The interval is eight times
+report's 90% interval in 31% of the windows. The interval is seven times
 narrower than the range the data allow, so the data cannot say which is right.
 
 The figures for all of this are in [`figures/`](figures/README.md), and the
@@ -350,9 +418,9 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
   system. The data look like a smooth band and the report cannot tell. In the
   second table of the report the intervals are then too narrow and there is no
   warning: on bands of 16 to 256 random lines at β = 8 the 50% and 90%
-  intervals hold the exact weight 0.36 and 0.76 of the time (0.81 and 0.98 with
+  intervals hold the exact weight 0.45 and 0.79 of the time (0.84 and 0.99 with
   `--discrete`, at four times the width). The first table does not have this
-  defect: its intervals hold 0.59 and 0.96 of the time on bands of 4 to 512
+  defect: its intervals hold 0.66 and 0.97 of the time on bands of 4 to 512
   lines. Read the first table for such systems.
 - **Negative spectral weight in single samples.** A pole with a complex
   residue dips below zero on one side, and the fit to the data uses this. At
@@ -366,18 +434,30 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
   bins are far from Gaussian and few samples fit. It warns, and gives no
   answer to rely on.
 - **Gaussian peaks at small error bars.** On a single Gaussian at relative
-  error bars of 1e-4, MaxEnt is 2 to 3 times more accurate. At 1e-3 the two
-  are level. The intervals hold in both cases. A Gaussian can also draw the
+  error bars of 1e-4, MaxEnt is 2 to 3 times more accurate, and on the Gaussian
+  peaks of ACT100 at 1e-4 StochSK is 1.3 times more accurate. At 1e-3 this
+  model is level with MaxEnt on a single Gaussian and ahead on ACT100. The intervals hold in both cases. A Gaussian can also draw the
   warning about narrow lines, which is wrong for it: the fit uses its narrowest
   poles to make the core of the Gaussian.
 - **A few sharp lines at β near 2 that are not stated to be discrete.** The
   lines are read as peaks. MaxEnt is about 1.1 times more accurate, and the 90%
-  intervals hold the exact weight 0.67 of the time. With the statement the two
+  intervals hold the exact weight 0.70 of the time. With the statement the two
   are level and the intervals hold 0.96 of the time. The first table is
   affected too: on the DQMC dimer at β = 2, from 25 to 400 bins, its 90%
   intervals hold 0.67 to 0.93 of the time without the statement and 0.93 to
   1.00 with it. The report asks whether the system is a finite cluster on
   every one of these subsets.
+- **The second fit does not help everywhere.** Against the first fit alone, the
+  error of the mean spectrum is 0.80 on lattice spectra and on the Gaussian
+  peaks of ACT100, and 0.91 on the basic spectra. It is larger on lattice
+  spectra at β = 8 with error bars of 1e-2 (1.09), on two Lorentzians at two of
+  four settings (1.12 and 1.26), and on the eight narrow-peak tests of ACT100
+  that the report does not flag (1.08). On bands of unresolved lines it is
+  level. No reading of the data was found that says where it loses.
+  `--no-second-fit` gives the first fit.
+- **The intervals are wider than they need to be on smooth spectra.** They
+  span two fits. In the first table the 50% interval holds the exact weight
+  0.65 to 0.74 of the time, and the 90% interval 0.96 to 0.99.
 - **Lines too close for the data to separate.** One fitted line stands in for
   the group, and MaxEnt's broad peak can be the closer of the two, by up to 2
   times on the worst case judged.
@@ -387,7 +467,7 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
   clusters at β = 8 were continued from 25 to 200 of their 400 bins, and the
   report warned on every subset. The 90% intervals of the first table held
   the exact weight 0.85 to 0.98 of the time on the dimer. On the ring they
-  held 0.84 and 0.87 at 100 and 200 bins, and 0.64 and 0.59 at 25 and 50. On
+  held 0.84 and 0.87 at 100 and 200 bins, and 0.71 and 0.67 at 25 and 50. On
   Gaussian bins drawn around the exact G(τ) of the dimer with the same
   covariance they hold 0.93 to 0.98. With all 400 bins of the two runs, three
   of the 18 windows of the first table are missed, by 0.003 of the weight or
@@ -398,9 +478,9 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
   are tested on the spectra listed above and say nothing about a spectrum
   unlike all of them. The range allowed by the data alone does not have this
   limit: it held the exact weight in every window judged. It is not always
-  computed: on 19 of the 384 Holstein runs, all at low temperature with
-  relative error bars below 1e-4, the solver gave up on some windows, and the
-  report says which.
+  computed: on 19 to 26 of the 384 Holstein runs, depending on the load of the
+  machine, the solver gave up on some windows, and the report says which. All
+  of them are at β of 14 or more with relative error bars near 1e-4 or below.
 
 ## Other parts of the package
 
@@ -421,13 +501,16 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
 poleflow/
 ├── src/poleflow/
 │   ├── posterior.py          # the posterior report
-│   ├── models/               # flow model, encoder, VAE, constraint layer
+│   ├── fitting.py            # the fit stage of the report
+│   ├── models/               # flow model, positive form, encoder, VAE
 │   ├── physics/              # kernel, poles → G(τ), least squares, positivity
 │   ├── data/                 # readers, covariance, training priors, exact models
 │   ├── evaluation/           # the evaluation suite and its two data files
 │   ├── benchmark/            # MaxEnt and DEAC drivers
 │   └── cli.py                # the poleflow command
+├── scripts/run_gates.sh      # every judge of the report, for one checkpoint
 ├── scripts/step3/            # training recipe and the judges of the current model
+├── scripts/acflow/           # ACFlow's solvers on the same data (Julia)
 ├── scripts/dqmc/             # DQMC runs of exactly solvable clusters (Julia)
 ├── scripts/figures/          # builds figures/
 ├── figures/                  # the figures, in reading order

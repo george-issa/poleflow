@@ -2553,6 +2553,313 @@ they are off by up to 4e-4, below the three decimals printed.
 |ω| = 27 to 66 at β = 1 inside all 21 windows), the cut of the intervals to
 the possible range, saving and plotting with and without a resolution.
 
+(xlviii) **A network four times larger gives the same spectra** (*measured*,
+2026-12-01; `scripts/step3/size_summary.py` → `out/step3/size_test/size.{json,png}`).
+The flow had never been trained at another size.  `F3LX_60k_s1`: width 192
+and 3 + 6 layers against 96 and 2 + 4, 4.1M parameters against 1.0M, same
+recipe, bank and seed, 4.6 h.  Held-out loss 0.148 against 0.173.  Judged on
+the same data and the same samples, error of the mean spectrum relative to
+`F3L_60k_s1`: lattice spectra 0.95 to 0.98 (the intervals touch 1), line
+spectra 0.97 to 1.01, Gaussians 0.93 to 1.16 and Lorentzians 0.75 to 1.04
+(every interval holds 1).  The 50% and 90% intervals hold the exact weight as
+often.  A single Gaussian at β = 8 and an error bar of 1e-4 stays 2.3 times
+MaxEnt.  A lower loss of the flow does not reach the spectra, because every
+sample is fitted to the data after the flow ((xii)).  `F3L_60k_s1` stays.
+
+(xlix) **ACT100 against the solvers of ACFlow** (*measured*, 2026-12-01 and
+12-02; `scripts/acflow/solve.jl`, `scripts/acflow/score.py` →
+`out/acflow/act100_n1e-{3,4}/score.{json,png}`).  ACFlow 2.2.0 with the
+settings of the package.  MaxEnt, StochAC, StochSK and StochOM take G(τ);
+BarRat, NevanAC and StochPX take Matsubara data only and were not run.
+ACFlow takes diagonal error bars, so the common ground is ACT100 (white
+noise), not the known answers (correlated noise).  W₁ of the spectrum,
+geometric mean over 20 tests:
+
+| | Gaussian peaks, 1e-3 | narrow peaks, 1e-3 | Gaussian peaks, 1e-4 | narrow peaks, 1e-4 |
+|---|---|---|---|---|
+| poleflow (`F3L_60k_s1`) | 0.1015 | 0.1395 | 0.0472 | 0.0604 |
+| StochSK | 0.0913 | 0.1568 | 0.0287 | 0.0563 |
+| StochAC | 0.1145 | 0.2208 | 0.0522 | 0.1104 |
+| MaxEnt (ACFlow, chi2kink) | 0.1724 | 0.3359 | 0.0393 | 0.0959 |
+| MaxEnt (ana_cont, as before) | 0.2619 | 0.4314 | 0.0524 | 0.1320 |
+
+ACFlow's MaxEnt is 25 to 35% below the MaxEnt used so far, so it is the one
+to compare with.  StochSK is the strongest of them.  poleflow is below it on
+7, 14, 3 and 12 of the 20 tests; the ratio of the two is 1.11 [0.86, 1.43],
+0.89 [0.73, 1.09], 1.65 [1.24, 2.19] and 1.07 [0.76, 1.52].  The error of
+the window weights relative to StochSK is 1.05, 0.67, 0.62 and 0.56.  So the
+one clear loss is the shape of Gaussian peaks at 1e-4.  StochOM at the
+settings of the package takes 4.5 h per spectrum; ten tests at 1e-3 gave
+0.0925 on Gaussian peaks (poleflow 0.0952 on the same five) and 0.0538 on
+narrow peaks (0.0788).  Time per spectrum: StochSK 14 min, StochAC 10 min,
+poleflow 1.5 to 4 min.
+
+(l) **Labels closer to the true spectrum change nothing** (*measured*,
+2026-12-01 and 12-02; bank `out/step3/bank_closer/`, checkpoint
+`out/step3/F3C_60k_s1.pt`, `scripts/step3/size_summary.py` →
+`out/step3/labels_test/labels.{json,png}`).  The label of a Gaussian mixture
+in the bank matches G(τ) to 3e-6 and is still 0.20 (L¹) from the spectrum.
+Taking, among the ranks of the ladder that meet the budget, the one closest
+to the true spectrum moves the labels closer: Gaussians 0.201 → 0.156, box
+0.091 → 0.061, semicircle 0.082 → 0.055, chain 0.024 → 0.005 (7962 of 9417
+rows replaced).  A flow trained on that bank with the recipe and seed of the
+candidate: 38 paired comparisons on known answers and basic spectra, ratio
+1.00 inside its interval in all but two (one each side).  ACT100: 0.1013,
+0.1339, 0.0453, 0.0536 against 0.1015, 0.1395, 0.0472, 0.0604.
+
+(li) **Gaussian peaks are limited by the fit after the flow, not by the
+proposals** (*measured*, 2026-12-02; `scripts/step3/oracle_start.py` →
+`out/next/oracle_FG_1e-4/oracle.{json,png}`, `scripts/step3/tether_act100.py`
+→ `out/next/tether_act100_n1e-{3,4}.{json,png}`; 20 Gaussian-peak tests of
+ACT100, error bar 1e-4).  For every test the best 12 poles of the true spectrum were
+fitted on the real axis, in the coordinates of the model (W₁ 0.016), and
+every proposal of the flow was replaced by that pole set.  The fit to the
+data then ran as it is.  W₁ of the mean: 0.0485.  With the flow's own
+proposals: 0.0472.  A flow with perfect labels and perfect proposals would
+do no better, which agrees with (xlviii) and (l).  What moves the mean is
+how far a sample may go from its proposal when it fits its redraw of the
+data.  The same 20 tests with the tether λ of (xiii) fixed at other values:
+
+| λ | 10 | 30 | 100 | 300 | 1000 |
+|---|---|---|---|---|---|
+| W₁ | 0.0472 | 0.0421 | 0.0382 | 0.0331 | 0.0343 |
+| exact weight in the 90% interval of the samples | 0.94 | 0.95 | 0.98 | 1.00 | 1.00 |
+| width of that interval | 0.0017 | 0.0017 | 0.0019 | 0.0022 | 0.0026 |
+
+At 1e-3: 0.1015, 0.0865 and 0.0803 at λ = 10, 30 and 100.  The gain is on
+tests with one or two peaks; with three or more it is level.  Fitting the
+measured data in place of the redraws does not help (two tests: 0.045 and
+0.050 against 0.037 and 0.042; `scripts/step3/fit_probe.py` →
+`out/next/probe/`).
+
+(lii) **A fit in a form that cannot go negative: built, and kept as an
+option** (*measured*, 2026-12-02 and 12-03; `models/amplitude.py`,
+`posterior.py`, `tests/test_amplitude.py`; `scripts/step3/compare_runs.py` →
+`out/positive/compare_pos.{json,png}`, `scripts/step3/positive_readings.py` →
+`out/trigger/readings.{json,png}`).
+*The form.*  A = |Σ c_p / (ω − E_p)|² with complex amplitudes c_p on the
+poles E_p = ε_p − iγ_p.  It is a sum of poles with residues
+r_p = c_p Σ_q M_pq c̄_q, M_pq = −2πi / (E_p − Ē_q), so the forward map is the
+one already there, and it is not negative whatever the amplitudes.  Checked
+numerically: the identity (1e-15), the norm, the moments under the tail
+conditions Σ c_p E_p^j = 0, and that a non-negative pole set gives its
+residues back (6e-14).  Two things to know.  One spectrum of N poles has
+2^(N−1) amplitude vectors (any zero of the numerator can be reflected), so
+amplitudes are not usable as what a network draws without one fixed choice.
+And the first tail condition (the amplitudes sum to zero) excludes a
+Lorentzian: on single and multiple Lorentzians at β = 2 the error went from
+0.04 to 0.17.  The tail condition is off.
+*The fit.*  After the first fit: (1) a sample with dips above 0.1% of its
+weight is fitted again with that tolerance; (2) each sample is written in
+the amplitude form, starting from the positive spectrum nearest to it on its
+own poles (least squares onto the sample with its dips cut off; merging the
+zeros either side of a dip moves a sample by 0.48 in L¹, this by 0.07), and
+fitted to its own redraw of the data; (3) a sample that the amplitude form
+does not bring onto the data is kept from (1) when its dips are below 1%.
+The curve, the samples and the means are then those of the positive samples.
+The flags, the warnings and the intervals stay those of the first fit, and
+every interval is widened to span the positive samples.
+*Why the intervals span both.*  A positive form of a few poles fitted to
+noisy data ends near a few sharp peaks, at the same places in every sample.
+Intervals from the positive samples alone held the exact window weight 0.67
+to 0.85 of the time at 90% on ACT100.
+*Where it helps.*  Made where the report flags narrow features (a tenth of
+the weight at the trained minimum width), W₁ of the mean against the first
+fit, on the tests where it was made:
+
+| tests | made on | ratio | worse / better by a tenth |
+|---|---|---|---|
+| ACT100 narrow peaks, 1e-3 | 14 of 20 | 0.48 | 1 / 12 |
+| ACT100 narrow peaks, 1e-4 | 17 of 20 | 0.57 | 0 / 13 |
+| line spectra, β = 8, 16, 20, error bars 1e-3 | 105 of 120 | 0.73 to 0.80 | 3 / 81 |
+| line spectra, β = 8 and 20, error bars 1e-4 and 1e-5 | 60 of 72 | 0.82 to 0.89 | 0 / 26 |
+| line spectra, β = 2, 1e-3 | 15 of 24 | 0.81 | 2 / 9 |
+| line spectra, β = 8, 1e-2 | 20 of 24 | 0.98 | 3 / 5 |
+| line spectra, β = 1, 1e-3 and 1e-2 | 42 of 48 | 0.91 and 1.19 | 22 / 10 |
+| basic spectra, β = 2, 1e-3 | 30 of 70 | 1.23 | 19 / 7 |
+| basic spectra, β = 8 and 16 | 14 of 210 | 1.14, 0.77, 1.03 | 4 / 5 |
+
+On ACT100 narrow peaks the mean goes from 0.1395 to 0.0834 and from 0.0604
+to 0.0377 (StochSK: 0.1568 and 0.0563, (xlix)).  The 90% intervals hold as
+before (0.90 → 0.91, 0.97 → 0.97) and are 4 to 8% wider.  Of the samples
+0.99 and 0.83 are nowhere negative; the largest dip of the others is 0.1%
+and 0.8% of the weight (median).  The time is 1.5 times longer.  The
+continuum spectra of the lattice models are not flagged (1 of 240).  With
+the spectrum stated to be discrete: 0.92 over 201 line spectra, 1.06 and
+1.10 at β = 1.
+*Where it hurts.*  The basic spectra that are flagged are Gaussians narrower
+than the data resolve (σ = 0.3 to 0.9 at β = 2, where a resolvable cell is
+3.8 wide).  The first fit draws them broad, with poles at the minimum width
+at different places in every sample.  The positive fit draws a few sharp
+peaks.  The same happens to the ladder of lines of a Holstein atom (1.01 to
+1.43 at every setting) and at β = 1.  The window weights are not harmed
+(50% / 90%: 0.83 / 1.00 → 0.86 / 1.00 at β = 2).
+*No reading of the first fit tells the two apart.*  Tried on 171 of the
+cases above: the share of the weight at the trained minimum width (any
+threshold from 10 to 80%), the share still at the lowered minimum, the
+spread of the narrow poles pooled over the samples, their spread inside one
+resolvable cell within a sample, their number and its scatter between
+samples.  The best rule of these keeps 140 cases, 36 of them worse by a
+tenth.  This is as it should be: several lines inside one resolvable cell
+and a smooth peak inside it fit the data alike, and which one is drawn is
+set by the form, not by the data.
+*Decision.*  The positive fit is off unless asked for (`positive=True`,
+`--positive`; "auto" keeps the rule of the table).  It is for spectra of a
+few lines or narrow peaks.
+
+(liii) **A second, firmer fit where nothing narrow is flagged: the default**
+(*measured*, 2026-12-02 to 12-04; `posterior.py` (`FIRM_FIT`,
+`FIRM_TETHERS`, `FIRM_VIABLE`), `fitting.py`, `tests/test_posterior.py`;
+`scripts/step3/compare_runs.py` → `out/firm/compare_firm.{json,png}`; every
+judge run again into folders named `*_F3L_60k_s1_firm`).
+*The fit.*  (li) says the mean of the samples is closer to the truth on
+broad spectra when the samples move less from their proposals.  After the
+first fit every sample is fitted once more from the same proposal and to the
+same redraw of the data, with a tether of 100 in place of 10.  A sample is
+taken from the second fit when its misfit to the measured data is inside the
+acceptance band.  When half of the accepted samples or more are taken that
+way, the curve, the samples and the means of the report are those of the
+second fit; if not, the report is that of the first fit.  The flags and the
+warnings are those of the first fit.  Every interval spans both fits, so
+none is narrower than without the second fit.
+*Where.*  Not where the report flags narrow features: with a tether of 100
+everywhere, line spectra and narrow peaks were a tenth worse.  Not with the
+positive fit, a lowered width floor, zero-width lines or a count model.  A
+tether of 300 and the ladder 100, 300, 1000 gave no more than 100 at error
+bars of 1e-3 and worse window weights.
+*Every judge again*, W₁ of the mean against the first fit alone, on the
+spectra where the second fit was made:
+
+| tests | made on | ratio | worse / better by a tenth |
+|---|---|---|---|
+| ACT100 Gaussian peaks, 1e-3 and 1e-4 | 39 of 40 | 0.80 | 4 / 25 |
+| ACT100 narrow peaks that are not flagged | 8 of 40 | 1.08 | 5 / 1 |
+| basic spectra, four settings | 234 of 280 | 0.91 | 57 / 116 |
+| lattice spectra, twelve settings | 239 of 240 | 0.80 | 32 / 142 |
+| line spectra that are not flagged, twelve settings | 43 of 288 | 0.995 | 4 / 4 |
+
+ACT100 (W₁, Gaussian and narrow peaks at 1e-3, then at 1e-4): 0.0804,
+0.1420, 0.0384, 0.0612, from 0.1015, 0.1395, 0.0472, 0.0604.  Against
+StochSK of (xlix) (0.0913, 0.1568, 0.0287, 0.0563) the model is now lower on
+12, 14, 7 and 12 of the 20 tests; Gaussian peaks at 1e-4 stay behind.  The
+error of the window weights is 0.0015, 0.0014, 0.0004, 0.0003 against
+0.0014, 0.0017, 0.0005, 0.0004 for StochSK.
+Lattice spectra by setting: 0.65 at β = 16, 0.69 to 0.76 at β = 8 with error
+bars of 1e-3 and 1e-4 and at β = 2 and 20, 0.83 and 0.88 at β = 1, 0.97 at
+error bars of 1e-5, and 1.09 at β = 8 with error bars of 1e-2 (7 worse, 1
+better).  Against MaxEnt the lattice ratio goes from 0.20 to 0.16 (lower on
+139 of 140).  With 200 samples, as in `figures/`, W₁ on the 20 lattice
+spectra is 0.068, 0.029, 0.104 and 0.072 at β = 8 with error bars of 1e-3 and
+1e-4, at β = 2 and at β = 16 (0.090, 0.040, 0.132, 0.108 with the first fit
+alone), and 0.343 at error bars of 1e-2 (0.302).  Basic spectra by setting: 0.87 (β = 16), 0.90 (β = 8, 1e-3),
+0.97 (β = 8, 1e-4), 0.91 (β = 2); two Lorentzians 1.12, 1.26, 0.97 and 0.93
+over the four settings, where the same spectrum swings from 0.5 to 2.1
+between settings.
+*Intervals.*  They hold the exact weight more often and are 8 to 20% wider.
+The first table of the report on the 1096 spectra of (xxxix), 50% / 90%:
+lattice 0.74 / 0.99 (0.64 / 0.97 before), exactly diagonalised lines 0.65 /
+0.96 (the same), bands of lines 0.66 / 0.97 (0.59 / 0.96), Lorentzians,
+Gaussians and pole sets 0.71 / 0.97 (0.58 / 0.94); by setting the 90%
+intervals hold 0.94 to 1.00 (0.89 to 1.00).  The error of the means is the
+same to the fourth decimal on lattice spectra and lines (0.0007, 0.0009),
+0.0006 on the other two.  Sharp windows of the same judge: lattice 0.72 /
+0.99 (0.58 / 0.97), lines 0.61 / 0.88 (the same), bands of lines 0.55 / 0.85
+(0.49 / 0.82), basic spectra 0.77 / 0.98 (0.65 / 0.97).  The range from the
+data alone held in 8346 of 8346 windows and is 5 to 7 times wider than the
+90% interval.  With the spectrum stated to be discrete the second fit is
+still made where nothing is flagged, since no zero-width lines are fitted
+there.  At β = 8 and error bars of 1e-3 the first table then holds 0.80 /
+0.99 on lattice spectra (0.62 / 0.99), 0.91 / 0.99 on lines (0.87 / 0.99)
+and 0.81 / 1.00 on bands of lines (0.65 / 1.00).
+ACT100: 0.67 / 0.97, 0.56 / 0.93, 0.65 / 0.98, 0.68 / 0.97.
+On the 2304 held-out draws of the prior the samples of the second fit alone
+hold 0.584 / 0.941 by the rank statistic of (xxxix) (0.578 / 0.940 with the
+first fit).  The draws were run again with the intervals stored as the
+report states them, which span both fits: 0.665 / 0.960 over 16920 windows;
+0.70 / 0.96 below error bars of 1e-4, 0.67 / 0.97 up to 1e-3, 0.63 / 0.96 up
+to 1e-2 and 0.54 / 0.92 above; 0.68 / 0.97 where the second fit is made (0.89
+of the windows) and 0.54 / 0.91 where narrow features are flagged.  In the
+sharp windows of the draws that are not flagged, 0.59 / 0.93 (0.50 / 0.90).
+*Bands of lines* ((xxxiii); N from 4 to 512 lines, 96 bands per setting).
+In the sharp windows at β = 8, for N from 16 to 256: 0.45 / 0.79 (0.36 /
+0.76), at widths 11% larger; stated to be discrete 0.84 / 0.99 (0.81 /
+0.98).  N = 512: 0.61 / 0.89 at error bars of 1e-4 and 0.70 / 0.93 at 1e-3
+(0.44 / 0.86 and 0.57 / 0.90).  The defect of (xxxiii) is eased, not
+removed.  W₁ against the first fit: 0.97 at 1e-4 (6 worse, 17 better by a
+tenth), 1.02 at 1e-3 (21 worse, 10 better).  At β = 2 every band is flagged
+and nothing changes.
+*The cluster runs* ((xxix), (xxxv)).  The two dimers are flagged, so their
+reports are the same to the digit.  The ring of four sites is not: W₁ 0.330
+(0.326), 7 of 9 windows as before, and from subsets of its bins the 90%
+intervals of the first table hold 0.71, 0.67, 0.84 and 0.87 at 25, 50, 100
+and 200 bins (0.64, 0.59, 0.84, 0.87), with W₁ within 3% either way.
+*The Holstein dataset* ((xliii)).  The same 201 of 384 cells are usable.
+On them χ² / target is 1.12 (0.97; 0.73 with plain error bars, 0.68
+before).  SmoQyDEAC is inside the 90% interval of the first table in 0.69 of
+the windows (0.61) and MaxEnt in 0.98 (0.96); the interval is 0.0019 wide
+(0.0016) against 0.0135 for the range from the data alone.  The distance of
+the report's curve to SmoQyDEAC is 0.141 (0.148) and to MaxEnt 0.059
+(0.066).  The range from the data alone was not computed on 26 cells, against
+19: that range does not depend on the fit, the seven more are at β ≥ 14, and
+the machine was more loaded in this run ((xlv)).
+*The control with Gaussian bins* ((xlv)): the dimer is flagged at both
+temperatures and every number is the same.
+*What it does not fix, and where it loses.*  Lattice spectra at β = 8 with
+error bars of 1e-2 (1.09), the eight narrow-peak tests of ACT100 that are
+not flagged (1.08), two Lorentzians at two settings, bands of lines at β = 8
+with error bars of 1e-3 (1.02).  The intervals are conservative now: the 50%
+interval of the first table holds 0.65 to 0.74 of the time.  No reading of the data
+says where: the change of the median misfit to the measured data between
+the two fits against the change of W₁, over 168 cases, has a correlation of
+−0.04.  With `--positive` asked for and not viable on a case, the second
+fit was still made and was worse on one case each (1.11, 1.17); the second
+fit is now skipped whenever the positive fit is asked for.
+*Cost.*  One more fit: 15 s → 24 s per basic spectrum, 1 to 3 min on ACT100.
+*Layout.*  The fit stage of the report (proposals, the fit of each sample to
+its redraw, the lowered floor, zero-width lines, the positive fit, the second
+fit) is now `poleflow/fitting.py` (`fit_samples`, `FitOptions`, `FitResult`);
+`posterior.py` keeps the constants, the tables and the warnings.  Twenty
+reports made before and after the move (ACT100, exact lines and lattice
+spectra, DQMC bins, error bars of 1e-5; default, discrete, positive, one fit)
+are equal to the last bit in every array.
+
+(liv) **Exact lattice and line spectra against the solvers of ACFlow**
+(*measured*, 2026-12-03 and 12-04; `scripts/acflow/exact_spectra.py`,
+`scripts/acflow/solve.jl` → `out/acflow/exact_b8_n1e-3_score.{json,png}`,
+`out/acflow/exact_b8_n1e-4_score.{json,png}`).
+*Why.*  (xlix) put the report next to StochSK on ACT100 only, which is
+Gaussian and narrow peaks at β = 20.  The lattice and line spectra with
+exact answers are the other half of the claim.
+*Set-up.*  The 20 lattice and 24 line spectra of the judges, G(τ) with white
+noise equal to the error bar.  ACFlow with the settings of the package, a
+flat default model, a linear mesh of 3001 points on ±30; StochSK and MaxEnt.
+The report at its defaults with 64 samples.  W₁ is taken on the weight between −30
+and 30 for every method; the window error is the mean error of the weight in
+the report's own windows.
+
+| spectra, error bar | W₁: report | StochSK | MaxEnt | window error: report / StochSK / MaxEnt |
+|---|---|---|---|---|
+| lattice, β = 8, 1e-3 | 0.076 | 0.254 | 0.327 | 0.0015 / 0.0034 / 0.0042 |
+| lattice, β = 8, 1e-4 | 0.035 | 0.137 | 0.153 | 0.0003 / 0.0008 / 0.0012 |
+| lines, β = 8, 1e-3 | 0.234 | 0.344 | 0.363 | 0.0014 / 0.0029 / 0.0041 |
+| lines, β = 8, 1e-4 | 0.153 | 0.171 | 0.165 | 0.0004 / 0.0005 / 0.0008 |
+
+Lattice: the report is lower than StochSK on 20 and 19 of 20 in W₁ and on 19
+of 20 in the window error.  Lines at 1e-3: StochSK failed on 2 tests; on the
+22 it finished the report is lower on 19 (0.261 against 0.344) and on 18 in
+the window error.  Lines at 1e-4: StochSK failed on 3; on the 21 it finished
+the report is lower on 8 in W₁ (0.184 against 0.171) and on 12 in the window
+error.  There the three methods are level.
+*The mesh.*  ACFlow's result depends on the mesh.  On ±20 at 1e-3: StochSK
+0.212 (lattice) and 0.270 (lines, no failures), MaxEnt 0.257 and 0.337; the
+report is still lower on 20 of 20 and on 17 of 24.  MaxEnt on ±12: 0.210 and
+0.288.  The report has no mesh.
+*Time per test*: 17 to 68 s for the report, 13 to 20 min for StochSK, 1 to
+3 s for MaxEnt.
+*Reading.*  On continuous spectra the margin over StochSK is a factor of 3 to
+4 in W₁ and 2 to 3 in the window error.  On line spectra it is 1.3 to 1.5 at
+error bars of 1e-3 and nothing at 1e-4.
+
 **Gates for calling it shippable**, and where seed 1 stands (2026-11-25,
 after (xxiv)):
 (1) known-answer W₁ at or below MaxEnt on every family — *met on the ten
@@ -2663,6 +2970,30 @@ of 384 Holstein runs are usable); negative weight in single samples, up to
 13% on sharp lines.  Nothing found is left without a fix, a warning in the
 report or a line under Known limits.  The checkpoint is not published;
 release awaits approval.
+Added 2026-12-04, after (xlviii)–(liv): the report makes a second, firmer
+fit where nothing narrow is flagged, and every judge was run again with it
+((liii)).  Gate (1): W₁ of the mean is 0.8 of what it was on lattice spectra
+and on the Gaussian peaks of ACT100.  Against StochSK of ACFlow the model is
+lower on both kinds of ACT100 peaks at error bars of 1e-3, level on narrow
+peaks at 1e-4 and behind on Gaussian peaks at 1e-4 (0.038 against 0.029); on
+exact lattice spectra it is 3 to 4 times lower, on exact line spectra lower
+at 1e-3 and level at 1e-4 ((liv)).  Gate (3) in the first table of the
+report: conservative on every family with exact answers (0.65–0.74 /
+0.96–0.99 pooled, 0.94 to 1.00 by setting), 0.67 / 0.96 on the held-out
+draws of the prior, 0.56–0.68 / 0.93–0.98 on ACT100; the three cluster runs
+at 400 bins as before (8 of 9, 7 of 9, 5 of 5); from subsets of the bins the
+ring at 25 and 50 bins is at 0.71 and 0.67 (0.64, 0.59).  The range from the
+data alone held the exact weight in every window judged (8346 on spectra
+with exact answers, 800 on ACT100, all windows of the cluster runs).  Not
+met, and stated in the README: the sharp windows on line spectra the report
+cannot flag (0.42 / 0.66; 0.74 / 0.95 with the statement) and on bands of
+unresolved lines (0.45 / 0.79; 0.84 / 0.99); gate (1) on a single Gaussian
+at error bars of 1e-4 and on the Gaussian peaks of ACT100 at 1e-4 against
+StochSK; the places where the second fit loses (lattice spectra at error
+bars of 1e-2, two Lorentzians); runs in an ordered phase (201 of 384
+Holstein runs are usable); negative weight in single samples.  The fit stage
+is its own module and reports are unchanged by the move.  The checkpoint is
+not published; release awaits approval.
 
 **Step-2 build (1): the smooth-family label bank — built, judged,
 pinned** (*measured*, 2026-08-27).  `data/label_bank.py` +
