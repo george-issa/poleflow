@@ -420,15 +420,27 @@ resolve:
 | lattice, β = 8, 1e-4 | 0.035, 0.0003 | 0.137, 0.0008 | 0.153, 0.0012 |
 | lines, β = 8, 1e-3 | 0.234, 0.0014 | 0.344, 0.0029 | 0.363, 0.0041 |
 | lines, β = 8, 1e-4 | 0.153, 0.0004 | 0.171, 0.0005 | 0.165, 0.0008 |
+| lattice, β = 16, 1e-3 | 0.087, 0.0012 | 0.217, 0.0027 | 0.351, 0.0041 |
+| lines, β = 16, 1e-3 | 0.208, 0.0015 | 0.341, 0.0027 | 0.411, 0.0050 |
+| lattice, β = 2, 1e-3 | 0.085, 0.0013 | 0.418, 0.0029 | 0.418, 0.0026 |
+| lines, β = 2, 1e-3 | 0.410, 0.0019 | 0.395, 0.0021 | 0.445, 0.0026 |
 
-On lattice spectra this model has the lower W₁ on 19 or 20 of 20 against both.
-On line spectra at 1e-3 it has the lower W₁ on 19 of the 22 tests StochSK
-finished. At 1e-4 the three are level on line spectra: StochSK finished 21 of
-24 tests, and on those this model has the lower W₁ on 8 (0.184 against 0.171)
-and the lower window error on 12. On a narrower mesh of ±20 at 1e-3 StochSK
-improves to 0.212 and 0.270, and this model is still lower on 20 of 20 and 17
-of 24. A test takes 17 to 68 s with this model, 13 to 20 min with StochSK and
-1 to 3 s with MaxEnt.
+On lattice spectra this model has the lower W₁ on 19 or 20 of 20 against both,
+at every setting. On line spectra at 1e-3 it has the lower W₁ on 19 of the 22
+tests StochSK finished at β = 8 and on 17 of 22 at β = 16. It is level with
+the other two on line spectra in two places. At β = 8 and 1e-4 StochSK
+finished 21 of 24 tests, and on those this model has the lower W₁ on 8 (0.184
+against 0.171) and the lower window error on 12. At β = 2 it has the lower W₁
+on 13 of 24 and the lower window error on 14 (see Known limits). On a narrower
+mesh of ±20 at β = 8 and 1e-3 StochSK improves to 0.212 and 0.270, and this
+model is still lower on 20 of 20 and 17 of 24. At β = 8 a test takes 17 to
+68 s with this model, 13 to 20 min with StochSK and 1 to 3 s with MaxEnt.
+
+The noise in these runs is independent from one time to the next and of one
+size at every τ, and no covariance is given. The intervals of the first table
+then hold the exact weight at about their stated level and not above it: the
+50% and 90% intervals 0.56 to 0.71 and 0.92 to 0.97 of the time on lattice
+spectra, 0.48 to 0.57 and 0.88 to 0.91 on line spectra, over the eight rows.
 
 In windows with sharp edges, the second table of the report, the stated 50%
 and 90% intervals hold the exact weight this often:
@@ -535,7 +547,9 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
   `--no-second-fit` gives the first fit.
 - **The intervals are wider than they need to be on smooth spectra.** They
   span two fits. In the first table the 50% interval holds the exact weight
-  0.65 to 0.74 of the time, and the 90% interval 0.96 to 0.99.
+  0.65 to 0.74 of the time, and the 90% interval 0.96 to 0.99. This is with
+  correlated noise and its covariance. With independent noise of one size at
+  every τ they hold at about the stated level: 0.48 to 0.71 and 0.88 to 0.97.
 - **Lines too close for the data to separate.** One fitted line stands in for
   the group, and MaxEnt's broad peak can be the closer of the two, by up to 2
   times on the worst case judged.

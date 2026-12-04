@@ -183,7 +183,8 @@ HEAVY_BINS_SHARE = 0.25
 #: The numbers are those of the main judge by family of spectra and by setting, at the defaults
 #: (the intervals span the two fits wherever a second one is made) and with the first fit alone.
 RESOLVED_INTERVALS_NOTE = ("sample quantiles; on spectra with exact answers the 5-95% interval held the "
-                           "exact weight 0.96 to 0.99 of the time, 0.94 to 1.00 in single settings")
+                           "exact weight 0.96 to 0.99 of the time, 0.94 to 1.00 in single settings "
+                           "(0.88 to 0.97 with independent noise of one size at every tau)")
 RESOLVED_INTERVALS_NOTE_ONE_FIT = ("sample quantiles of one fit; on spectra with exact answers the 5-95% "
                                    "interval held the exact weight 0.94 to 0.97 of the time, 0.89 to 1.00 "
                                    "in single settings")

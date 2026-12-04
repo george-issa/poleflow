@@ -112,6 +112,38 @@ One point per test; below the line this model is closer. Left: the cumulative-we
 
 ![act100.png](1_known_answers/act100.png)
 
+**acflow_beta8_errorbar1e-3.png**
+
+The 20 lattice and 24 line spectra with exact answers at beta = 8, with independent noise of 1e-3 at every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.
+
+The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the legend. A missing bar is a test the solver did not finish.
+
+![acflow_beta8_errorbar1e-3.png](1_known_answers/acflow_beta8_errorbar1e-3.png)
+
+**acflow_beta8_errorbar1e-4.png**
+
+The 20 lattice and 24 line spectra with exact answers at beta = 8, with independent noise of 1e-4 at every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.
+
+The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the legend. A missing bar is a test the solver did not finish.
+
+![acflow_beta8_errorbar1e-4.png](1_known_answers/acflow_beta8_errorbar1e-4.png)
+
+**acflow_beta16_errorbar1e-3.png**
+
+The 20 lattice and 24 line spectra with exact answers at beta = 16, with independent noise of 1e-3 at every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.
+
+The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the legend. A missing bar is a test the solver did not finish.
+
+![acflow_beta16_errorbar1e-3.png](1_known_answers/acflow_beta16_errorbar1e-3.png)
+
+**acflow_beta2_errorbar1e-3.png**
+
+The 20 lattice and 24 line spectra with exact answers at beta = 2, with independent noise of 1e-3 at every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.
+
+The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the legend. A missing bar is a test the solver did not finish.
+
+![acflow_beta2_errorbar1e-3.png](1_known_answers/acflow_beta2_errorbar1e-3.png)
+
 ## 2_real_data
 
 Real DQMC data.

@@ -2826,7 +2826,9 @@ are equal to the last bit in every array.
 (liv) **Exact lattice and line spectra against the solvers of ACFlow**
 (*measured*, 2026-12-03 and 12-04; `scripts/acflow/exact_spectra.py`,
 `scripts/acflow/solve.jl` → `out/acflow/exact_b8_n1e-3_score.{json,png}`,
-`out/acflow/exact_b8_n1e-4_score.{json,png}`).
+`out/acflow/exact_b8_n1e-4_score.{json,png}`,
+`out/acflow/exact_b16_n1e-3_score.{json,png}`,
+`out/acflow/exact_b2_n1e-3_score.{json,png}`).
 *Why.*  (xlix) put the report next to StochSK on ACT100 only, which is
 Gaussian and narrow peaks at β = 20.  The lattice and line spectra with
 exact answers are the other half of the claim.
@@ -2843,6 +2845,10 @@ the report's own windows.
 | lattice, β = 8, 1e-4 | 0.035 | 0.137 | 0.153 | 0.0003 / 0.0008 / 0.0012 |
 | lines, β = 8, 1e-3 | 0.234 | 0.344 | 0.363 | 0.0014 / 0.0029 / 0.0041 |
 | lines, β = 8, 1e-4 | 0.153 | 0.171 | 0.165 | 0.0004 / 0.0005 / 0.0008 |
+| lattice, β = 16, 1e-3 | 0.087 | 0.217 | 0.351 | 0.0012 / 0.0027 / 0.0041 |
+| lines, β = 16, 1e-3 | 0.208 | 0.341 | 0.411 | 0.0015 / 0.0027 / 0.0050 |
+| lattice, β = 2, 1e-3 | 0.085 | 0.418 | 0.418 | 0.0013 / 0.0029 / 0.0026 |
+| lines, β = 2, 1e-3 | 0.410 | 0.395 | 0.445 | 0.0019 / 0.0021 / 0.0026 |
 
 Lattice: the report is lower than StochSK on 20 and 19 of 20 in W₁ and on 19
 of 20 in the window error.  Lines at 1e-3: StochSK failed on 2 tests; on the
@@ -2850,15 +2856,44 @@ of 20 in the window error.  Lines at 1e-3: StochSK failed on 2 tests; on the
 the window error.  Lines at 1e-4: StochSK failed on 3; on the 21 it finished
 the report is lower on 8 in W₁ (0.184 against 0.171) and on 12 in the window
 error.  There the three methods are level.
+β = 16: on lattice spectra the report is lower than StochSK on 19 of 20 in
+W₁ and on 17 in the window error; on line spectra StochSK failed on 2, and
+on the 22 it finished the report is lower on 17 in both (0.234 against
+0.341).  β = 2: on lattice spectra lower on 20 of 20 in W₁ and on 18 in the
+window error; on line spectra StochSK finished all 24 and has the lower mean
+W₁ (0.395 against 0.410), the report being lower on 13 in W₁ and on 14 in the
+window error.  Against MaxEnt at β = 2 the report is lower on 15 and 18 of
+24.  Level again, as in the judge of the report at β = 2.
 *The mesh.*  ACFlow's result depends on the mesh.  On ±20 at 1e-3: StochSK
 0.212 (lattice) and 0.270 (lines, no failures), MaxEnt 0.257 and 0.337; the
 report is still lower on 20 of 20 and on 17 of 24.  MaxEnt on ±12: 0.210 and
 0.288.  The report has no mesh.
-*Time per test*: 17 to 68 s for the report, 13 to 20 min for StochSK, 1 to
-3 s for MaxEnt.
-*Reading.*  On continuous spectra the margin over StochSK is a factor of 3 to
-4 in W₁ and 2 to 3 in the window error.  On line spectra it is 1.3 to 1.5 at
-error bars of 1e-3 and nothing at 1e-4.
+*Time per test* at β = 8: 17 to 68 s for the report, 13 to 20 min for
+StochSK, 1 to 3 s for MaxEnt.  The report took 75 and 167 s at β = 16 and 8
+and 11 s at β = 2.  The machine slept during the StochSK runs at β = 16 and
+2, so their times are not quoted.
+*The intervals in these runs.*  The noise here is independent from one time
+to the next and of one size at every τ, and no covariance is given; the
+judges of the report draw correlated noise and give its covariance.  The 50%
+and 90% intervals of the first table held the exact weight
+
+| setting | lattice | lines |
+|---|---|---|
+| β = 8, 1e-3 | 0.56 / 0.93 | 0.52 / 0.89 |
+| β = 8, 1e-4 | 0.71 / 0.96 | 0.57 / 0.91 |
+| β = 16, 1e-3 | 0.62 / 0.92 | 0.48 / 0.88 |
+| β = 2, 1e-3 | 0.56 / 0.97 | 0.50 / 0.89 |
+
+against 0.99, 0.99, 0.99 and 1.00 (lattice) and 0.96, 0.94, 0.94 and 0.95
+(lines) at 90% in the judge at the same settings.  So with this noise the
+intervals hold at about their stated level, inside the ±0.03 of gate (3), and
+are not conservative.  The runs were made without the range from the data
+alone; twelve of the line tests at β = 2 made again with it have the same
+windows and no interval wider (the range only cuts), so the count is not
+raised by it.  The note of the report now gives this range too.
+*Reading.*  On continuous spectra the margin over StochSK is a factor of 2.5
+to 5 in W₁ and 2 to 3 in the window error.  On line spectra it is 1.3 to 1.5
+at error bars of 1e-3 at β = 8 and 16, and nothing at 1e-4 or at β = 2.
 
 (lv) **The tool in the hands of someone who knows only the README**
 (2026-12-04).  A fresh clone at f812ca2, a new environment, the checkpoint
@@ -3038,11 +3073,12 @@ fit where nothing narrow is flagged, and every judge was run again with it
 and on the Gaussian peaks of ACT100.  Against StochSK of ACFlow the model is
 lower on both kinds of ACT100 peaks at error bars of 1e-3, level on narrow
 peaks at 1e-4 and behind on Gaussian peaks at 1e-4 (0.038 against 0.029); on
-exact lattice spectra it is 3 to 4 times lower, on exact line spectra lower
-at 1e-3 and level at 1e-4 ((liv)).  Gate (3) in the first table of the
+exact lattice spectra it is 2.5 to 5 times lower, on exact line spectra lower
+at 1e-3 at β = 8 and 16 and level at 1e-4 and at β = 2 ((liv)).  Gate (3) in the first table of the
 report: conservative on every family with exact answers (0.65–0.74 /
 0.96–0.99 pooled, 0.94 to 1.00 by setting), 0.67 / 0.96 on the held-out
-draws of the prior, 0.56–0.68 / 0.93–0.98 on ACT100; the three cluster runs
+draws of the prior, 0.56–0.68 / 0.93–0.98 on ACT100, 0.48–0.71 / 0.88–0.97
+with independent noise of one size on the exact spectra ((liv)); the three cluster runs
 at 400 bins as before (8 of 9, 7 of 9, 5 of 5); from subsets of the bins the
 ring at 25 and 50 bins is at 0.71 and 0.67 (0.64, 0.59).  The range from the
 data alone held the exact weight in every window judged (8346 on spectra

@@ -47,6 +47,30 @@ COPIES = (
      "One point per test; below the line this model is closer. Left: the cumulative-weight error. Right: the "
      "mean error of the weight in the windows of the report's first table. Top: error bars of 1e-3. Bottom: "
      "1e-4."),
+    ("1_known_answers", "acflow_beta8_errorbar1e-3.png", ("F3L_60k_s1=out/acflow/exact_b8_n1e-3_score.png",),
+     "The 20 lattice and 24 line spectra with exact answers at beta = 8, with independent noise of 1e-3 at "
+     "every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.",
+     "The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower "
+     "is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the "
+     "legend. A missing bar is a test the solver did not finish."),
+    ("1_known_answers", "acflow_beta8_errorbar1e-4.png", ("F3L_60k_s1=out/acflow/exact_b8_n1e-4_score.png",),
+     "The 20 lattice and 24 line spectra with exact answers at beta = 8, with independent noise of 1e-4 at "
+     "every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.",
+     "The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower "
+     "is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the "
+     "legend. A missing bar is a test the solver did not finish."),
+    ("1_known_answers", "acflow_beta16_errorbar1e-3.png", ("F3L_60k_s1=out/acflow/exact_b16_n1e-3_score.png",),
+     "The 20 lattice and 24 line spectra with exact answers at beta = 16, with independent noise of 1e-3 at "
+     "every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.",
+     "The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower "
+     "is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the "
+     "legend. A missing bar is a test the solver did not finish."),
+    ("1_known_answers", "acflow_beta2_errorbar1e-3.png", ("F3L_60k_s1=out/acflow/exact_b2_n1e-3_score.png",),
+     "The 20 lattice and 24 line spectra with exact answers at beta = 2, with independent noise of 1e-3 at "
+     "every time, through the report and through the solvers MaxEnt and StochSK of ACFlow.",
+     "The cumulative-weight error of each test, one group of bars per spectrum, on a logarithmic axis: lower "
+     "is closer. Left: lattice spectra. Right: line spectra. The geometric mean of each method is in the "
+     "legend. A missing bar is a test the solver did not finish."),
     ("2_real_data", "hubbard_dimer_dqmc.png",
      ("out/dqmc/{m}/dimer_judge.png", "F3_60k_s1=out/dqmc/F3_60k_s1_floor_auto/dimer_judge.png"),
      "Real DQMC bins of the half-filled Hubbard dimer (U = 4, beta = 8, 400 bins), whose spectrum is known "

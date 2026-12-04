@@ -100,6 +100,10 @@
 - `scripts/run_gates.sh` runs every judge of the report for one checkpoint.
 - `scripts/acflow/exact_spectra.py` runs the solvers of ACFlow and the report
   on the lattice and line spectra with exact answers.
+- The comparison with ACFlow on exact spectra now covers β = 2 and 16, and
+  its four figures are in `figures/`. With independent noise of one size at
+  every τ the intervals of the first table hold at about their stated level
+  (0.48 to 0.71 and 0.88 to 0.97); the note of the report says so.
 
 ## 0.1.0
 
