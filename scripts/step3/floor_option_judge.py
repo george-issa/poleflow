@@ -112,7 +112,10 @@ def score(rep, item, windows, truth_w, gmin_trained):
     wl = sample_windows(rep.poles, windows, lines_below=1.25 * gmin_trained)
     lev = rep.diagnostics["band_levels"]
     d = rep.diagnostics
-    out = {"w1": J.w1_cdf(cdf, item["cdf"]), "accepted": d["accepted_fraction"],
+    drawn = rep.curve()["mean"]                 # the curve of the figure (smoothed below the resolution)
+    out = {"w1": J.w1_cdf(cdf, item["cdf"]), "w1_curve": J.w1_cdf(np.cumsum(drawn) * J.DW, item["cdf"]),
+           "positive_fit": bool(d.get("positive_fit", False)), "firm_fit": bool(d.get("firm_fit", False)),
+           "negative_weight": d.get("negative_weight"), "accepted": d["accepted_fraction"],
            "chi2_median": float(np.median(rep.chi2)), "floor_factor": d["floor_factor"],
            "weight_at_width_floor": d["weight_at_width_floor"],
            "weight_below_trained_width_floor": d.get("weight_below_trained_width_floor", 0.0),

@@ -213,6 +213,10 @@ def run(flow_path, bank, out, shard, nshards, lam=10.0, base_scale=None, reps=1,
                     "truth": reso.weights_of_lines(b.quad.nodes.double().numpy() / beta, wts / wts.sum(),
                                                    wins).tolist(),
                     "w": np.round(reso.weights_of_poles(pp.eps, pp.gamma, pp.a, pp.b, wins), 8).tolist(),
+                    # the intervals as the report states them: they span both fits when a second
+                    # fit was made, which the weights of the samples above do not show
+                    "reported": [[w_["q05"], w_["q25"], w_["q75"], w_["q95"]] for w_ in rep.resolved],
+                    "second_fit": bool(rep.diagnostics.get("firm_fit")),
                     "dof": reso.n_dof}
                 poles[f"p{j}_{m}"] = np.stack([getattr(pp, k).double().numpy()
                                                for k in ("eps", "gamma", "a", "b")]).astype(np.float32)

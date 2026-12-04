@@ -10,6 +10,7 @@ ACTest writes is not the noise it adds).
 
     julia --project=scripts/actest scripts/actest/export.jl --out out/actest/data_n1e-3 --noise 1e-3 --ngrid 201
     python scripts/actest/benchmark.py run out/actest/data_n1e-3 out/actest/F3L_60k_s1_n1e-3 out/step3/F3L_60k_s1.pt
+    python scripts/actest/benchmark.py run DATA OUT FLOW SHARD NSHARDS positive      (with --positive)
     python scripts/actest/benchmark.py fig out/actest/F3L_60k_s1_n1e-3 [more run directories]
 
 Scored per test: the area between the reconstructed and the exact cumulative
@@ -42,7 +43,7 @@ def cumulative(omega, A):
     return np.interp(WG, omega, c / c[-1], left=0.0, right=1.0)
 
 
-def run(data, out, flow_path, shard=0, nshards=1):
+def run(data, out, flow_path, shard=0, nshards=1, positive=None):
     from poleflow.evaluation.methods import _ana_cont_maxent
     from poleflow.models.flow import load_flow
     from poleflow.posterior import continue_posterior
@@ -60,7 +61,7 @@ def run(data, out, flow_path, shard=0, nshards=1):
         beta, sigma = t["beta"], np.full_like(G, t["noise"])
         t0 = time.time()
         rep = continue_posterior(flow, torch.tensor(G), torch.tensor(tau / beta), beta, torch.tensor(sigma),
-                                 n_samples=S, omega=WG, generator=torch.Generator().manual_seed(9))
+                                 n_samples=S, omega=WG, generator=torch.Generator().manual_seed(9), positive=positive)
         t_flow = time.time() - t0
         t0 = time.time()
         om_me, A_me, _ = _ana_cont_maxent(tau, G, beta, cov=np.diag(sigma ** 2))
@@ -72,6 +73,10 @@ def run(data, out, flow_path, shard=0, nshards=1):
         row = {"name": t["name"], "class": t["class"], "n_peaks": t["n_peaks"], "beta": beta,
                "n_tau": t["n_tau"], "noise": t["noise"],
                "w1": float(np.abs(mean_c / mean_c[-1] - truth_c).sum() * DW),
+               "w1_curve": float(np.abs(np.cumsum(rep.curve()["mean"]) * DW / mean_c[-1] - truth_c).sum() * DW),
+               "positive_fit": bool(rep.diagnostics.get("positive_fit", False)),
+               "firm_fit": bool(rep.diagnostics.get("firm_fit", False)),
+               "negative_weight": rep.diagnostics.get("negative_weight"),
                "w1_maxent": float(np.abs(cumulative(om_me, A_me) - truth_c).sum() * DW),
                "edges": [hi for _, hi in wins[:-1]], "truth": truth_w.tolist(),
                "mean": [r["mean"] for r in rep.resolved],
@@ -180,4 +185,5 @@ if __name__ == "__main__":
     if sys.argv[1] == "fig":
         fig(sys.argv[2:])
     else:
-        run(sys.argv[2], sys.argv[3], sys.argv[4], *(int(v) for v in sys.argv[5:7]))
+        run(sys.argv[2], sys.argv[3], sys.argv[4], *(int(v) for v in sys.argv[5:7]),
+            positive=True if "positive" in sys.argv[7:] else None)

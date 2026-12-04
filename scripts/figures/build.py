@@ -1,8 +1,11 @@
 """Collect the figures of one model into figures/, in reading order, with an index.
 
-    python scripts/figures/build.py MODEL [DEST=figures]
+    python scripts/figures/build.py MODEL [DEST=figures] [RUN]
 
-MODEL is a checkpoint name under out/step3/ (for example F3_60k_s1).  The
+MODEL is a checkpoint name under out/step3/ (for example F3_60k_s1).  RUN names
+a later run of the judges for the same checkpoint, whose folders end in
+MODEL_RUN: a figure is taken from there when it exists, and is marked in the
+index when it does not.  The
 known-answer galleries are drawn from the curves stored by
 `scripts/figures/known_answers.py run out/figures/MODEL ...`; every other
 figure is copied from where its judge wrote it.  A figure whose source is
@@ -235,6 +238,8 @@ COPIES = (
      "Left and middle: the error barely moves. Right: the stated intervals on line spectra, which improve "
      "because the retrained model's report flags narrow lines on twice as many of them."),
 )
+# what a figure that was not made again in a later run of the judges is marked with
+BEFORE = {"firm": "made before the report fitted the samples a second time"}
 SHARED = {"training_seeds_earlier_recipe.png", "line_spectra_headroom.png",
           "line_spectra_as_training_targets.png"}   # made on the F3_60k family
 
@@ -242,9 +247,12 @@ SHARED = {"training_seeds_earlier_recipe.png", "line_spectra_headroom.png",
 def main():
     model = sys.argv[1]
     dest = Path(sys.argv[2] if len(sys.argv) > 2 else "figures")
+    run = sys.argv[3] if len(sys.argv) > 3 else ""
+    names = [f"{model}_{run}", model] if run else [model]
     today = time.strftime("%Y-%m-%d")
     lines = [f"# Figures: model `{model}`", "",
-             f"Built {today} by `python scripts/figures/build.py {model}`. Read in folder order: what the "
+             f"Built {today} by `python scripts/figures/build.py {' '.join([model] + ([str(dest), run] if run else []))}`. "
+             "Read in folder order: what the "
              "model reconstructs when the answer is known, what it does on real DQMC bins, whether its error "
              "bars hold, and the checks behind those.", "",
              "Error throughout is the area between the reconstructed and the exact cumulative spectral weight "
@@ -253,7 +261,7 @@ def main():
     missing = []
 
     # 1. known answers, through the report a user gets
-    src = Path(f"out/figures/{model}")
+    src = next((s for s in (Path(f"out/figures/{n}") for n in names) if s.exists()), Path(f"out/figures/{model}"))
     d1 = dest / "1_known_answers"
     if d1.exists():
         shutil.rmtree(d1)
@@ -316,21 +324,27 @@ def main():
         found = []
         for c in cands:
             owner, _, path = c.rpartition("=")
-            path = Path(path.format(m=model))
-            if path.exists():
-                found.append((owner or model, path))
+            for i, n in enumerate(names if "{m}" in path else [model]):
+                if Path(path.format(m=n)).exists():
+                    found.append((owner or model, Path(path.format(m=n)), bool(run) and "{m}" in path and i > 0))
+                    break
         found.sort(key=lambda t: t[0] != model)
         if not found:
             missing.append(f"{folder}/{name} (not made for this model yet)")
             (dest / folder / name).unlink(missing_ok=True)
             continue
-        owner, got = found[0]
+        owner, got, earlier = found[0]
         other = owner != model and name not in SHARED
+        earlier = earlier and not other
+        mark = BEFORE.get(run, f"made before the run `{run}`")
         shutil.copyfile(got, dest / folder / name)
-        lines += [f"**{name}**" + (f" (made with the earlier model `{owner}`, not yet redrawn)" if other else ""),
+        lines += [f"**{name}**" + (f" (made with the earlier model `{owner}`, not yet redrawn)" if other else
+                                   f" ({mark})" if earlier else ""),
                   "", what, "", how, "", f"![{name}]({folder}/{name})", ""]
         if other:
             missing.append(f"{folder}/{name} is from the run of another model ({owner})")
+        if earlier:
+            missing.append(f"{folder}/{name} was {mark}")
     lines += ["## Not in this folder yet", ""]
     lines += [f"- {m}" for m in missing] or ["Nothing: every figure above was made with this model."]
     lines.append("")
