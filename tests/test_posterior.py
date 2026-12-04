@@ -204,6 +204,10 @@ def test_the_firmer_second_fit_is_made_where_no_narrow_features_are_flagged():
         assert w["q05"] <= w0["q05"] and w["q25"] <= w0["q25"] and w["q75"] >= w0["q75"] and w["q95"] >= w0["q95"]
     assert (on.band["q95"] >= off.band["q95"] - 1e-12).all()
     assert on.warnings == off.warnings                                 # the flags are the first fit's
+    # with the positive fit asked for, no second fit is made, whether or not the positive fit takes
+    pos = continue_posterior(flow, inst.G, inst.truth.x, 8.0, inst.sigma, inst.isr, positive=True,
+                             generator=torch.Generator().manual_seed(1), n_samples=16, bounds=False)
+    assert "firm_fit" not in pos.diagnostics and "positive_fit" in pos.diagnostics
     # two exact lines: narrow features are flagged, the second fit is not made
     beta = 8.0
     x = torch.linspace(0.0, 1.0, 65)

@@ -592,8 +592,8 @@ def bin_statistics(bins: torch.Tensor) -> dict:
     :math:`\beta = 8` the bins of 85% of the time slices have an excess
     kurtosis above 3 (median 28), blocks of 25 bins differ from the full mean
     by 6 of their own error bars, and the 90% intervals from subsets of the
-    bins hold the exact weight 0.59 to 0.98 of the time in the
-    resolution-matched windows and 0.55 to 0.95 in sharp ones; at
+    bins hold the exact weight 0.62 to 0.98 of the time in the
+    resolution-matched windows and 0.57 to 0.95 in sharp ones; at
     :math:`\beta = 2` and on the Holstein cell it is 2 to 15% of the slices.
 
     Returns, over the time slices that have any variance: ``heavy_share`` (the

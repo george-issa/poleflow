@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import torch
 
+from .fitting import FLOOR_WITHIN, FitOptions, fit_samples, weight_at_width_floor
 from .physics import PoleGreens, SpectralQuadrature
 from .physics.poles import PoleSet, line_density
 
@@ -62,26 +63,6 @@ __all__ = ["PosteriorReport", "continue_posterior", "prior_free_bounds", "BOX_SI
            "central_interval", "continue_measured", "DISCRETE_DRAWS", "BOUNDS_TIME_LIMIT",
            "LINE_FIT", "LINES_VIABLE", "LINE_ROUNDS", "PEAKS_FIT_BELOW"]
 
-
-#: A pole counts as sitting at the width floor when its half-width is within this factor of it.
-FLOOR_WITHIN = 1.25
-
-
-def weight_at_width_floor(a: torch.Tensor, gamma: torch.Tensor, gamma_min: float,
-                          within: float = FLOOR_WITHIN) -> float:
-    """Share of spectral weight on poles sitting at the model's minimum width.
-
-    ``a, gamma`` are ``(samples, poles)`` in dimensionless units; the result
-    is the median over samples of the weight on poles with
-    ``gamma <= within * gamma_min``.  A pole is pinned at the floor only when
-    the data want a feature narrower than the model can draw: measured on
-    the exactly solvable models it is 0.00 on every lattice spectrum (100
-    runs over five settings) and 0.15-0.4 or more on isolated sharp lines --
-    the spectra on which a method without a width floor is sharper.
-    """
-    a = a.double()
-    tot = a.sum(-1).clamp_min(1e-300)
-    return float(((a * (gamma.double() <= within * gamma_min)).sum(-1) / tot).median())
 
 #: Coverages the reported bands are stated at.
 BAND_TARGETS = (0.5, 0.68, 0.9, 0.95)
@@ -248,10 +229,12 @@ POSITIVE_LARGEST_DIP = 0.01
 #: the data (from the first fit when it does not).  ``True``, ``False`` or "auto": where the
 #: report does not flag narrow features.  How far a sample may move from its proposal while it
 #: fits its redraw of the data is what limits broad spectra (TRAINING.md (li)).  Measured against
-#: the first fit alone, W1 of the mean (TRAINING.md (liii)): Gaussian peaks of ACT100 0.79 and
-#: 0.81 (error bars 1e-3 and 1e-4); lattice spectra with exact answers 0.85 to 0.95; basic
-#: spectra 0.91 (234 spectra; two Lorentzians 1.12 and 1.26 at two of four settings).  The intervals span both fits.  Not made where narrow features are
-#: flagged: with a tether of 100 everywhere those spectra were a tenth worse.
+#: the first fit alone, W1 of the mean (TRAINING.md (liii)): Gaussian peaks of ACT100 0.80
+#: (error bars 1e-3 and 1e-4); lattice spectra with exact answers 0.80 (twelve settings, 0.65 to
+#: 0.97, and 1.09 at beta = 8 with error bars of 1e-2); basic spectra 0.91 (two Lorentzians 1.12
+#: and 1.26 at two of four settings).  The intervals span both fits.  Not made where narrow
+#: features are flagged (with a tether of 100 everywhere those spectra were a tenth worse), nor
+#: when the positive fit is asked for.
 FIRM_FIT = "auto"
 #: Tethers of the firmer fit, each stronger than the ``lam`` of the first fit; with more than
 #: one, a sample is reported from the firmest that reaches the data.  300 and the ladder
@@ -990,7 +973,6 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         pole count).  Measured on held-out truths: the share of samples that
         fit rises from 0.68 to 0.88 at noise 3e-5 and to 1.00 above 3e-4.
     """
-    from .models.flow import LoweredFloor, add_pole, refine_samples
 
     if resolved and edges is not None:              # before the fit, not after it
         from .resolution import check_edges
@@ -1009,282 +991,25 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         sigma, sf = torch.sqrt(sigma ** 2 + fl ** 2), torch.sqrt(sf ** 2 + fl ** 2)
     W = torch.eye(L) if inv_sqrt_R is None else torch.as_tensor(inv_sqrt_R, dtype=torch.float32)
     S = int(n_samples)
-    fwd0 = PoleGreens(SpectralQuadrature.for_beta(float(beta), gamma_min=flow.coords.gamma_min))
-
-    def chi2_with(fwd, ps):
-        d = (fwd(ps, xf) - Gf) / sf
-        d = d @ W.T.to(d.dtype)
-        return (d * d).mean(-1)
-
-    z, norm = flow.sample_coords(G, x, beta, sigma=sigma, n_samples=S, generator=g,
-                                 inv_sqrt_R=W, x_fit=xf, G_fit=Gf, sigma_fit=sf)
-    raw = flow.coords.decode(z, norm=norm, nu_max=flow.nu_max(beta))
-    c_raw = chi2_with(fwd0, raw)
-    spread = math.sqrt(2.0 / L) if chi2_spread is None else float(chi2_spread)
-    band_edge = chi2_target * (1.0 + accept_sigma * spread)
-    # each sample's own redraw of the data: a bootstrap of the bins when there are bins,
-    # a draw from the noise model otherwise
     if bins is not None:
         bins = torch.as_tensor(bins, dtype=torch.float32)
-        idx = torch.randint(bins.shape[0], (S, bins.shape[0]), generator=g)
-        target = bins[idx].mean(1)
-    else:
-        xi = torch.randn(S, L, generator=g)
-        target = Gf + sf * (xi @ torch.linalg.inv(W).T)
-    # a raw sample that already fits the measured data is a posterior draw as it stands
-    fits_raw = c_raw <= chi2_target * (1.0 + 2.0 * spread)
-
-    def fit(model, z_start, lines=None, tether=None):
-        """The fit stage in the coordinates of ``model``: the flow, or a LoweredFloor on it.
-        With ``lines`` (samples, poles), those poles are fitted as zero-width lines, in float64."""
-        fwd = fwd0 if model is flow else PoleGreens(
-            SpectralQuadrature.for_beta(float(beta), gamma_min=model.coords.gamma_min))
-        nrm, sig = norm, sf.expand(S, -1)
-        lam_ = lam if tether is None else float(tether)
-        if lines is not None:
-            z_start, nrm, lines = z_start.double(), norm.double(), lines.clone()
-        ps, _, u = refine_samples(model, z_start, nrm, beta, xf, target, sig, W, lam_,
-                                  anneal_from=1e-2, return_coords=True, lines=lines)
-        if lines is None:
-            ps = PoleSet(*(torch.where(fits_raw.unsqueeze(-1), getattr(raw, k).to(getattr(ps, k).dtype),
-                                       getattr(ps, k)) for k in ("eps", "gamma", "a", "b")))
-        c2 = chi2_with(fwd, ps)
-        # births: a sample that cannot reach the data gets one more pole, borrowed from a
-        # sample that fits, and a second fit from where the first one ended
-        zc = torch.cat([u, z_start[..., 4:5]], -1)
-        n_born = torch.zeros(S, dtype=torch.long)
-        for _ in range(int(max_births)):
-            bad = c2 > band_edge
-            if not bool(bad.any()) or bool(bad.all()) and S < 2:
-                break
-            good = ~bad
-            pool = PoleSet(*(getattr(ps, k)[good if bool(good.any()) else slice(None)]
-                             for k in ("eps", "gamma", "a", "b")))
-            if lines is None:
-                z_new, born = add_pole(model, zc, pool, generator=g)
-                ln_new = None
-            else:
-                z_new, born, ln_new = add_pole(model, zc, pool, generator=g, lines=lines)
-            did = born & bad
-            if not bool(did.any()):
-                break
-            ps2, _, u2 = refine_samples(model, z_new[did], nrm[did], beta, xf, target[did], sig[did], W, lam_,
-                                        lm_iters=60, return_coords=True,
-                                        lines=None if ln_new is None else ln_new[did])
-            c_new = chi2_with(fwd, ps2)
-            better = c_new < c2[did]
-            rows = torch.nonzero(did).flatten()[better]
-            for k in ("eps", "gamma", "a", "b"):
-                getattr(ps, k)[rows] = getattr(ps2, k)[better].to(getattr(ps, k).dtype)
-            zc[rows] = torch.cat([u2, z_new[did][..., 4:5]], -1)[better]
-            c2[rows] = c_new[better]
-            n_born[rows] += 1
-            if ln_new is not None:
-                lines[rows] = ln_new[rows]
-        if lines is None:
-            return ps, c2, n_born
-        # a pole the fit has narrowed below the trained floor is tried as a line as well; the
-        # change is kept for a sample when it then fits the data, or fits them better than before
-        for _ in range(int(LINE_ROUNDS)):
-            more = (ps.gamma > 0) & (ps.gamma <= FLOOR_WITHIN * gmin_trained) & (ps.a != 0)
-            did = more.any(-1)
-            if not bool(did.any()):
-                break
-            ln_new = lines | more
-            ps2, _, u2 = refine_samples(model, zc[did], nrm[did], beta, xf, target[did], sig[did], W, lam_,
-                                        lm_iters=60, return_coords=True, lines=ln_new[did])
-            c_new = chi2_with(fwd, ps2)
-            better = (c_new <= band_edge) | (c_new < c2[did])
-            rows = torch.nonzero(did).flatten()[better]
-            if rows.numel() == 0:
-                break
-            for k in ("eps", "gamma", "a", "b"):
-                getattr(ps, k)[rows] = getattr(ps2, k)[better]
-            zc[rows, :, :4] = u2[better]
-            c2[rows] = c_new[better]
-            lines[rows] = ln_new[rows]
-
-        def settled(p, c):
-            """Fits the data, with no pole left that is narrower than the trained floor yet not a line."""
-            return (c <= band_edge) & ~((p.gamma > 0) & (p.gamma <= FLOOR_WITHIN * gmin_trained)
-                                        & (p.a != 0)).any(-1)
-        good = settled(ps, c2)
-        info = {"fraction": float(good.float().mean()), "restarted": torch.zeros(S, dtype=torch.bool)}
-        # a sample the fit left elsewhere starts again from one that settled (its poles and which
-        # of them are lines) and is fitted to its own redraw of the data
-        bad = ~good
-        if info["fraction"] >= LINES_VIABLE and bool(bad.any()):
-            src = torch.nonzero(good).flatten()
-            src = src[torch.randint(src.numel(), (int(bad.sum()),), generator=g)]
-            ps2, _, u2 = refine_samples(model, zc[src], nrm[bad], beta, xf, target[bad], sig[bad], W, lam_,
-                                        lm_iters=60, return_coords=True, lines=lines[src])
-            c_new = chi2_with(fwd, ps2)
-            took = settled(ps2, c_new)
-            rows = torch.nonzero(bad).flatten()[took]
-            for k in ("eps", "gamma", "a", "b"):
-                getattr(ps, k)[rows] = getattr(ps2, k)[took]
-            c2[rows] = c_new[took]
-            n_born[rows] = n_born[src][took]
-            info["restarted"][rows] = True
-            good = settled(ps, c2)
-        info["settled"] = good
-        return ps, c2, n_born, info
-
-    def floor_share(ps, c2, gamma_min):
-        ok = c2 <= band_edge
-        ok = ok if bool(ok.any()) else torch.ones_like(ok)
-        return weight_at_width_floor(ps.a[ok], ps.gamma[ok], gamma_min), float(ok.float().mean())
-
-    auto = isinstance(floor_factor, str)
-    if auto and floor_factor != "auto":
-        raise ValueError(f"floor_factor={floor_factor!r}; expected a number >= 1 or 'auto'")
-    gmin_trained = flow.coords.gamma_min
-    factor, floor_diag, line_diag, wide, usable = 1.0, {}, {}, None, None
-    kept_raw = fits_raw.clone()                     # samples reported exactly as the flow drew them
-    flagged = False
-    if auto or float(floor_factor) == 1.0:
-        ps, c2, n_born = fit(flow, z)
-        share, frac_trained = floor_share(ps, c2, gmin_trained)
-        frac_peaks = float((c2 <= band_edge).float().mean())    # 0 when no sample fits at this floor
-        if auto and share >= FLOOR_TRIGGER:
-            flagged, factor = True, FLOOR_FACTOR
-            floor_diag = {"weight_at_trained_width_floor": share,
-                          "accepted_fraction_trained_floor": frac_trained,
-                          "chi2_median_trained_floor": float(c2.median())}
-    else:
-        factor = float(floor_factor)
-    if factor != 1.0:
-        low = LoweredFloor(flow, factor)
-        z_low = low.recode(z, follow_within=FLOOR_WITHIN if FLOOR_FOLLOW else None)
-        if flagged and LINE_FIT and (discrete or frac_peaks < PEAKS_FIT_BELOW):
-            # the samples put weight on poles at the model's minimum width, and either the user
-            # states that the spectrum is a set of lines or peaks of that width do not reach the
-            # data.  A Lorentzian of any width has tails, and at small error bars a sharp line
-            # cannot be fitted with one: fit the same proposals, against the same redraws, with
-            # the poles the flow pinned at its floor as zero-width lines (the other poles may
-            # narrow to the lowered floor)
-            ok1 = c2 <= band_edge
-            wide = PoleSet(*(getattr(ps, k)[ok1].double() for k in ("eps", "gamma", "a", "b")))
-            pinned = (raw.gamma <= FLOOR_WITHIN * gmin_trained) & (raw.a != 0)
-            ps_l, c2_l, born_l, info = fit(low, z_low, lines=pinned)
-            ok_l = info["settled"]
-            line_diag = {"accepted_fraction_as_lines": info["fraction"],
-                         "samples_restarted": int((info["restarted"] & ok_l).sum()),
-                         "samples_fitting_at_trained_floor": int(ok1.sum())}
-            kept_raw = kept_raw & ~ok_l
-            if info["fraction"] >= LINES_VIABLE:
-                ps, c2, n_born, usable = ps_l, c2_l, born_l, ok_l
-            else:                           # lines do not reach the data: the lowered floor, as before,
-                ps, c2, n_born = fit(low, z_low)        # and the line fit for the samples it settled
-                line_diag["accepted_fraction_lowered_floor"] = float((c2 <= band_edge).float().mean())
-                pick = ok_l.unsqueeze(-1)
-                ps = PoleSet(*(torch.where(pick, getattr(ps_l, k), getattr(ps, k).double())
-                               for k in ("eps", "gamma", "a", "b")))
-                c2 = torch.where(ok_l, c2_l, c2.to(c2_l.dtype))
-                n_born = torch.where(ok_l, born_l, n_born)
-                line_diag["samples_mixed"] = bool(ok_l.any())
-        else:
-            ps, c2, n_born = fit(low, z_low)
-    gmin_fit = gmin_trained / factor
-    acc = (c2 <= band_edge) if usable is None else usable
-    held, held_c2, pos_diag = None, None, {}
-    # the flag of the report for narrow features: a tenth of the weight on poles no wider than
-    # the trained floor
-    narrow_flag = bool(acc.any()) and (
-        factor != 1.0 or floor_diag.get("weight_at_trained_width_floor", 0.0) >= FLOOR_TRIGGER
-        or weight_at_width_floor(ps.a[acc], ps.gamma[acc], gmin_trained) >= FLOOR_TRIGGER)
-    wanted = POSITIVE_FIT if positive is None else positive
-    if isinstance(wanted, str):
-        if wanted != "auto":
-            raise ValueError(f"positive={wanted!r}; expected True, False or 'auto'")
-        # where the data favour narrow features (the flag of the report: a tenth of the weight
-        # on poles no wider than the trained floor), and nowhere else
-        wanted = narrow_flag
-        pos_diag["positive_auto"] = bool(wanted)
-    if wanted and bool(acc.any()) and count_model is None:
-        from .models.amplitude import PositiveForm
-        from .models.flow import negative_weight
-
-        base = flow if factor == 1.0 else low
-        fwd_fit = fwd0 if factor == 1.0 else PoleGreens(
-            SpectralQuadrature.for_beta(float(beta), gamma_min=gmin_fit))
-        rows = torch.nonzero(acc).flatten()
-        n_rows = rows.numel()
-        fitted = PoleSet(*(getattr(ps, k)[rows].double() for k in ("eps", "gamma", "a", "b")))
-        share = lambda p: negative_weight(p) / p.a.sum(-1)
-        narrow = lambda p: ((p.gamma > 0) & (p.gamma <= FLOOR_WITHIN * gmin_trained) & (p.a != 0)).any(-1)
-        # 1. the samples with dips larger than the tolerance, once more as they are with it
-        start = PoleSet(*(getattr(fitted, k).clone() for k in ("eps", "gamma", "a", "b")))
-        todo = torch.nonzero(share(fitted) > POSITIVE_PENALTY).flatten()
-        if todo.numel():
-            part = fitted[todo]
-            is_ln = (part.gamma == 0) & (part.a != 0)
-            z_fit = base.coords.encode({k: getattr(part, k) for k in ("eps", "gamma", "a", "b")}).double()
-            ps_t, _ = refine_samples(base, z_fit, norm[rows][todo].double(), beta, xf, target[rows][todo],
-                                     sf.expand(todo.numel(), -1), W, lam, lm_iters=int(POSITIVE_ITERS),
-                                     lines=is_ln if bool(is_ln.any()) else None,
-                                     negative_tolerance=float(POSITIVE_PENALTY))
-            for k in ("eps", "gamma", "a", "b"):
-                getattr(start, k)[todo] = getattr(ps_t, k)
-        c_s, dips = chi2_with(fwd_fit, start), share(start)
-        # 2. each sample in the amplitude form, from the positive spectrum nearest to it on its
-        #    own poles, fitted to its own redraw of the data
-        form = PositiveForm(base, tail=POSITIVE_TAIL)
-        z_pos, ln = form.start(start)
-        ps_p, _ = refine_samples(form, z_pos, norm[rows].double(), beta, xf, target[rows],
-                                 sf.expand(n_rows, -1), W, lam, lm_iters=int(POSITIVE_ITERS),
-                                 lines=ln if bool(ln.any()) else None)
-        c_p = chi2_with(fwd_fit, ps_p)
-        ok = c_p <= band_edge
-        if usable is not None:                  # as in the first fit: no pole left narrower than the trained floor
-            ok = ok & ~narrow(ps_p)
-        exact = ok.clone()
-        chi2_q = [float(v) / chi2_target for v in torch.quantile(
-            c_p.double(), torch.tensor([0.1, 0.5, 0.9], dtype=torch.float64))]
-        # 3. a sample the amplitude form does not bring onto the data is reported from the fit
-        #    before it, where that fits and its dips are small
-        back = ~ok & (c_s <= band_edge) & (dips <= POSITIVE_LARGEST_DIP)
-        if usable is not None:
-            back = back & ~narrow(start)
-        for k in ("eps", "gamma", "a", "b"):
-            getattr(ps_p, k)[back] = getattr(start, k)[back]
-        c_p = torch.where(back, c_s.to(c_p.dtype), c_p)
-        ok = ok | back
-        pos_diag.update(positive_fit=False, positive_accepted=float(ok.float().mean()),
-                        positive_exact=float(exact.float().mean()), positive_tail=int(POSITIVE_TAIL),
-                        positive_chi2_over_target=chi2_q)
-        if pos_diag["positive_accepted"] >= POSITIVE_VIABLE:
-            pos_diag["positive_fit"] = True
-            # the samples of the first fit stay what the flags, the warnings and the intervals
-            # are made from; these are the samples of the curve, the means and the report
-            held = PoleSet(*(getattr(ps_p, k)[ok].double() for k in ("eps", "gamma", "a", "b")))
-            held_c2 = c_p[ok]
-    # a second, firmer fit: the samples held closer to their proposals (TRAINING.md (li), (liii))
-    firm_diag = {}
-    want_firm = FIRM_FIT if firm is None else firm
-    if isinstance(want_firm, str):
-        if want_firm != "auto":
-            raise ValueError(f"firm={want_firm!r}; expected True, False or 'auto'")
-        want_firm = not narrow_flag
-    tethers = sorted(float(v) for v in FIRM_TETHERS if float(v) > lam)
-    if (want_firm and held is None and factor == 1.0 and usable is None and count_model is None
-            and bool(acc.any()) and tethers):
-        ps_f = PoleSet(*(getattr(ps, k).clone() for k in ("eps", "gamma", "a", "b")))
-        c_f, level = c2.clone(), torch.full((S,), float(lam))
-        for t in tethers:                           # a firmer fit that reaches the data replaces a looser one
-            p_t, c_t, _ = fit(flow, z, tether=t)
-            took = (c_t <= band_edge) & acc
-            for k in ("eps", "gamma", "a", "b"):
-                getattr(ps_f, k)[took] = getattr(p_t, k)[took].to(getattr(ps_f, k).dtype)
-            c_f[took] = c_t[took].to(c_f.dtype)
-            level[took] = t
-        share = float((level[acc] > lam).float().mean())
-        firm_diag.update(firm_fit=False, firm_share=share, firm_tethers=tethers,
-                         firm_tether_median=float(level[acc].median()))
-        if share >= FIRM_VIABLE:
-            firm_diag["firm_fit"] = True
-            held = PoleSet(*(getattr(ps_f, k)[acc].double() for k in ("eps", "gamma", "a", "b")))
-            held_c2 = c_f[acc]
+    # the fit stage (poleflow.fitting): proposals of the flow, each fitted to its own redraw of the data
+    fitted = fit_samples(flow, G, x, sigma, xf, Gf, sf, W, beta, bins, S, g, FitOptions(
+        chi2_target=chi2_target, chi2_spread=chi2_spread, accept_sigma=accept_sigma, lam=lam,
+        max_births=max_births, floor_factor=floor_factor, discrete=bool(discrete),
+        positive=POSITIVE_FIT if positive is None else positive,
+        firm=FIRM_FIT if firm is None else firm, resampled=count_model is not None,
+        floor_trigger=FLOOR_TRIGGER, floor_lowered_by=FLOOR_FACTOR, floor_within=FLOOR_WITHIN,
+        floor_follow=FLOOR_FOLLOW, line_fit=LINE_FIT, peaks_fit_below=PEAKS_FIT_BELOW,
+        lines_viable=LINES_VIABLE, line_rounds=LINE_ROUNDS, positive_tail=POSITIVE_TAIL,
+        positive_viable=POSITIVE_VIABLE, positive_iters=POSITIVE_ITERS, positive_penalty=POSITIVE_PENALTY,
+        positive_largest_dip=POSITIVE_LARGEST_DIP, firm_tethers=FIRM_TETHERS, firm_viable=FIRM_VIABLE))
+    ps, c2, n_born, acc = fitted.poles, fitted.chi2, fitted.n_born, fitted.accepted
+    held, held_c2, kept_raw, c_raw, wide = (fitted.held, fitted.held_chi2, fitted.kept_raw, fitted.chi2_raw,
+                                            fitted.wide)
+    factor, gmin_trained, gmin_fit = fitted.factor, fitted.gamma_min_trained, fitted.gamma_min_fit
+    floor_diag, line_diag, pos_diag, firm_diag = (fitted.floor_diag, fitted.line_diag, fitted.positive_diag,
+                                                  fitted.firm_diag)
     warnings = []
     no_fit = not bool(acc.any())
     if no_fit:
@@ -1304,7 +1029,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                 f"{bin_stats['largest_bin_share']:.0%} of it). Error bars taken from such bins are "
                 "unreliable and tend to be too small, and so are the intervals of this report. On DQMC "
                 "runs like this, continued from 25 to 200 bins, the stated 90% intervals held the exact "
-                "weight 0.59 to 0.98 of the time in the first table and 0.55 to 0.95 with sharp edges; "
+                "weight 0.62 to 0.98 of the time in the first table and 0.57 to 0.95 with sharp edges; "
                 "the range from the data alone held it in every window. "
                 f"This run has {bin_stats['n_bins']}; more bins, or longer ones, are the remedy.")
         elif bin_stats["n_bins"] < 16:
@@ -1416,7 +1141,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                         "lines: state it (--discrete on the command line, discrete=True in Python). The "
                         "intervals are then taken over lines. On exactly diagonalised line spectra the 90% "
                         "intervals with sharp edges then held the exact weight 0.92 to 0.98 of the time, "
-                        "against 0.67 to 0.92 without the statement.")
+                        "against 0.70 to 0.92 without the statement.")
     recipe = getattr(flow, "meta", {}).get("recipe", {}) or {}
     if rel_stat < 1e-4 and not sigma_floor:
         warnings.append(f"statistical error bars are {rel_stat:.0e} relative. Systematic errors "
