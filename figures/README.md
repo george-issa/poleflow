@@ -1,6 +1,6 @@
 # Figures: model `F3L_60k_s1`
 
-Built 2026-12-01 by `python scripts/figures/build.py F3L_60k_s1`. Read in folder order: what the model reconstructs when the answer is known, what it does on real DQMC bins, whether its error bars hold, and the checks behind those.
+Built 2026-12-04 by `python scripts/figures/build.py F3L_60k_s1 figures firm`. Read in folder order: what the model reconstructs when the answer is known, what it does on real DQMC bins, whether its error bars hold, and the checks behind those.
 
 Error throughout is the area between the reconstructed and the exact cumulative spectral weight (W1, in units of omega; lower is better). "Relative error bar" is the error bar of G(tau) over its largest value.
 
@@ -12,11 +12,11 @@ On line spectra the band is clipped where it towers over the rest; the error is 
 
 | setting | lattice spectra: this model / MaxEnt | lower on | line spectra: this model / MaxEnt | lower on |
 |---|---|---|---|---|
-| beta = 8, relative error bar 0.001 | 0.090 / 0.229 | 18 of 20 | 0.209 / 0.280 | 10 of 12 |
-| beta = 8, relative error bar 0.0001 | 0.040 / 0.172 | 18 of 20 | 0.124 / 0.124 | 6 of 12 |
-| beta = 8, relative error bar 0.01 | 0.302 / 0.578 | 20 of 20 | 0.507 / 0.702 | 12 of 12 |
-| beta = 2, relative error bar 0.001 | 0.132 / 0.465 | 18 of 20 | 0.367 / 0.323 | 5 of 12 |
-| beta = 16, relative error bar 0.001 | 0.108 / 0.213 | 17 of 20 | 0.185 / 0.333 | 11 of 12 |
+| beta = 8, relative error bar 0.001 | 0.068 / 0.229 | 20 of 20 | 0.208 / 0.280 | 10 of 12 |
+| beta = 8, relative error bar 0.0001 | 0.029 / 0.172 | 19 of 20 | 0.124 / 0.124 | 6 of 12 |
+| beta = 8, relative error bar 0.01 | 0.343 / 0.578 | 19 of 20 | 0.515 / 0.702 | 11 of 12 |
+| beta = 2, relative error bar 0.001 | 0.104 / 0.465 | 19 of 20 | 0.367 / 0.323 | 5 of 12 |
+| beta = 16, relative error bar 0.001 | 0.072 / 0.213 | 20 of 20 | 0.181 / 0.333 | 12 of 12 |
 
 The line spectra again with the spectrum stated to be discrete (`--discrete`), which these are: features at the model's minimum width are then fitted as zero-width lines, drawn as blue bars on the scale of the exact lines.
 
@@ -24,9 +24,9 @@ The line spectra again with the spectrum stated to be discrete (`--discrete`), w
 |---|---|---|---|
 | beta = 8, relative error bar 0.001 | 0.156 / 0.280 | 11 of 12 | 11 of 12 |
 | beta = 8, relative error bar 0.0001 | 0.062 / 0.124 | 10 of 12 | 11 of 12 |
-| beta = 8, relative error bar 0.01 | 0.479 / 0.702 | 12 of 12 | 9 of 12 |
+| beta = 8, relative error bar 0.01 | 0.487 / 0.702 | 11 of 12 | 9 of 12 |
 | beta = 2, relative error bar 0.001 | 0.295 / 0.323 | 6 of 12 | 7 of 12 |
-| beta = 16, relative error bar 0.001 | 0.150 / 0.333 | 11 of 12 | 10 of 12 |
+| beta = 16, relative error bar 0.001 | 0.147 / 0.333 | 12 of 12 | 10 of 12 |
 
 **lattice_beta8_errorbar0.001.png**
 
@@ -200,7 +200,7 @@ Left and middle: share of windows whose exact weight lies inside the posterior 5
 
 ![windows_the_data_resolve.png](3_error_bars/windows_the_data_resolve.png)
 
-**prior_draws.png**
+**prior_draws.png** (made before the report fitted the samples a second time)
 
 How often the stated 50% and 90% intervals on window weights contain the truth, on held-out draws of the training prior.
 
@@ -208,7 +208,7 @@ Middle and right: green is what the report states, by error bar and by beta; the
 
 ![prior_draws.png](3_error_bars/prior_draws.png)
 
-**narrow_lines.png**
+**narrow_lines.png** (made before the report fitted the samples a second time)
 
 Exact line spectra: what the narrow-line handling of the report does to the error and to the intervals.
 
@@ -224,7 +224,7 @@ Top left: error over MaxEnt's on the same data (below 1 = better). Top right: on
 
 ![zero_width_lines.png](3_error_bars/zero_width_lines.png)
 
-**discrete_statement.png**
+**discrete_statement.png** (made before the report fitted the samples a second time)
 
 Exact line spectra again: what stating that the spectrum is discrete (`poleflow continue --discrete`) does to the intervals. Many close lines look like a continuous band in the data, so the report cannot flag them itself; the statement is how the user tells it.
 
@@ -272,7 +272,7 @@ One row per setting. First two panels: share of windows whose exact weight lies 
 
 ![bands_of_many_lines.png](3_error_bars/bands_of_many_lines.png)
 
-**bands_of_many_lines_smoothed_windows.png**
+**bands_of_many_lines_smoothed_windows.png** (made before the report fitted the samples a second time)
 
 The same bands at beta = 8, error bar 1e-3, with the samples scored on windows whose edges are smoothed over a width of up to pi/beta: is the failure the sharp edge of the windows? Only in part.
 
@@ -284,7 +284,7 @@ Share of windows whose exact weight lies inside the 50% and 90% intervals of the
 
 Checks behind the numbers. The seeds of the earlier recipe and the line-spectrum headroom were made on the `F3_60k` trainings (the same recipe without exact line spectra as targets) and are not redrawn per model.
 
-**edges_of_trained_range.png**
+**edges_of_trained_range.png** (made before the report fitted the samples a second time)
 
 Known answers at the edges of the range the model was trained on: beta = 1 and 20, relative error bars of 1e-5, dtau = 0.02 and 0.5 (20 exact lattice and 24 exact line spectra per setting).
 
@@ -292,7 +292,7 @@ Left: this model's error over MaxEnt's on the same data (below 1 = this model is
 
 ![edges_of_trained_range.png](4_checks/edges_of_trained_range.png)
 
-**intervals_cut_to_the_possible_range.png**
+**intervals_cut_to_the_possible_range.png** (made before the report fitted the samples a second time)
 
 The stated intervals cut to the possible range (not below zero, not outside the range the data alone allow), recounted on the stored results of the judges.
 
@@ -300,7 +300,7 @@ Grey: as the judges stored them. Blue: with the cut. Left and middle: share of w
 
 ![intervals_cut_to_the_possible_range.png](4_checks/intervals_cut_to_the_possible_range.png)
 
-**lattice_exact_weights_recount.png**
+**lattice_exact_weights_recount.png** (made before the report fitted the samples a second time)
 
 The exact weights of the lattice spectra, recounted. The judges had cut the frequency axis at 30 and left out the weight beyond it, so the figures above that were made before understate how often the intervals of lattice spectra hold.
 
@@ -324,7 +324,7 @@ As above. On sharp lines the restraint costs coverage and fewer samples fit.
 
 ![negative_weight_restraint_small_error_bars.png](4_checks/negative_weight_restraint_small_error_bars.png)
 
-**lines_whenever_they_fit_on_prior_draws.png**
+**lines_whenever_they_fit_on_prior_draws.png** (made before the report fitted the samples a second time)
 
 Why zero-width lines are not fitted whenever they fit: held-out draws of the training prior that the report flags, by what they really are. Where the narrow features are lines the error falls; where they are peaks of the minimum width or band edges it rises, and the data cannot tell the two apart.
 
@@ -374,4 +374,11 @@ Left and middle: the error barely moves. Right: the stated intervals on line spe
 
 ## Not in this folder yet
 
-Nothing: every figure above was made with this model.
+- 3_error_bars/prior_draws.png was made before the report fitted the samples a second time
+- 3_error_bars/narrow_lines.png was made before the report fitted the samples a second time
+- 3_error_bars/discrete_statement.png was made before the report fitted the samples a second time
+- 3_error_bars/bands_of_many_lines_smoothed_windows.png was made before the report fitted the samples a second time
+- 4_checks/edges_of_trained_range.png was made before the report fitted the samples a second time
+- 4_checks/intervals_cut_to_the_possible_range.png was made before the report fitted the samples a second time
+- 4_checks/lattice_exact_weights_recount.png was made before the report fitted the samples a second time
+- 4_checks/lines_whenever_they_fit_on_prior_draws.png was made before the report fitted the samples a second time

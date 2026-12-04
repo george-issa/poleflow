@@ -57,6 +57,9 @@ stamp "resolved windows, stated discrete, done"; tail -8 out/step3/resolved_$M/j
 
 # 5. measured DQMC bins of three exactly solvable clusters, and subsets of their bins
 sh scripts/dqmc/run_judges.sh $FLOW $VAE $M
+python scripts/dqmc/windows_figure.py out/dqmc/$M/ring4_judge.json out/dqmc/${M}_discrete/ring4_judge.json \
+    out/dqmc/${M}_discrete/ring4_judge_windows.png
+python scripts/dqmc/bin_statistics_judge.py out/dqmc/bin_statistics_$M out/dqmc/bin_count_$M > /dev/null
 stamp "cluster runs and bin count done"
 
 # 6. bands of 4 to 512 lines, sharp windows
@@ -67,6 +70,7 @@ stamp "line density done"; tail -12 out/step3/line_density_$M.log
 # 7. the Holstein dataset (no exact answers: agreement with SmoQyDEAC and MaxEnt)
 mkdir -p out/dqmc/holstein_dataset_$M
 sh scripts/dqmc/run_holstein_dataset.sh $FLOW out/dqmc/holstein_dataset_$M > out/dqmc/holstein_dataset_$M/fig.log 2>&1
+python scripts/step3/holstein_report.py out/step3/holstein_$M $FLOW $VAE > out/step3/holstein_$M.log 2>&1
 stamp "Holstein dataset done"; tail -30 out/dqmc/holstein_dataset_$M/fig.log
 
 # 8. the control of the bin count: Gaussian bins around the exact G(tau) of the dimers
