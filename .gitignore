@@ -8,6 +8,7 @@ __pycache__/
 # Data and run artifacts are never versioned.
 /Data
 /out/
+/out
 /runs/
 *.pt
 *.npz

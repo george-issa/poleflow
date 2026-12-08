@@ -1,9 +1,22 @@
-# Training the production model
+# Record of what was measured
 
-This document records how the shipped model should be trained so that a user
-can trust it, and why each practice is there.  Everything marked *measured*
-comes from an experiment in this repository, not from taste.  DESIGN.md covers
-what the model is; this covers how to train it well.
+This is the lab record of the project, in the order things were done.
+Everything marked *measured* comes from an experiment in this repository.
+`DESIGN.md` covers what the model is.
+
+**How to read it after version 0.2.**  The record starts with the first model,
+a variational autoencoder, which is no longer in the package (see
+`FLOW_VS_VAE.md`); the flow model begins at "Conditional flow-matching
+posterior, first screen".  The scripts and modules of experiments that did not
+enter the pipeline were removed after the tag `v0.2.0`, and the paths the
+record gives for them (`scripts/step1/`, `scripts/step2/`, `scripts/step3/`,
+`scripts/flow/`, `scripts/eval/`) are the paths at that tag.  The scripts that
+are still here moved: the training recipe to `scripts/train/`, the judges to
+`scripts/judges/`, and `scripts/eval/exact_models_judge.py` is now
+`scripts/judges/exact_truths.py`.  The published model is the one the record
+calls `F3L_60k_s1`.
+
+## How the first model was trained
 
 ## 1. What the pretraining campaign established
 

@@ -288,16 +288,18 @@ checkpoint, which the record in `docs/TRAINING.md` calls `F3L_60k_s1`.
 
 A checkpoint is the weights (`.pt`) and a band table, the file
 `<checkpoint>.bands.json` beside it or the same table inside the `.pt`
-(`scripts/step3/pack_checkpoint.py` writes the two as one file). Without the
+(`scripts/train/pack_checkpoint.py` writes the two as one file). Without the
 table the second table of the report states plain sample quantiles and says
 so. `poleflow info --checkpoint poleflow.pt` shows whether a table is there.
 
-The training recipe is `scripts/step3/run_lines.sh`. It is not yet a single
-command: it needs a label bank built in two passes of
-`scripts/step3/build_physics_bank.py` (the smooth and lattice families, then
-the line families with `--base`), it trains on an Apple GPU (`--device mps`,
-about three hours), and its judges use an earlier checkpoint of the
-latent-variable model that is not published either.
+The model can be trained from nothing with one command,
+`sh scripts/train/run_training.sh`: it builds the bank of pole labels, trains
+the flow (seed 1, 60000 steps), runs the calibration on held-out draws of the
+training prior, fits the band table and writes the packed file. On a laptop
+with an Apple GPU this takes about seven hours. `DEVICE=cuda` runs it on a
+CUDA GPU, which has not been tried yet. The same seed does not give the same
+weights bit for bit on another machine or version, so the tables below are to
+be checked on the result with `scripts/judges/run_gates.sh`.
 
 ## Trained range
 
@@ -500,8 +502,11 @@ The three methods agree within what the data allow. SmoQyDEAC is outside the
 report's 90% interval in 31% of the windows. The interval is seven times
 narrower than the range the data allow, so the data cannot say which is right.
 
-The figures for all of this are in [`figures/`](figures/README.md), and the
-full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
+Reconstructions next to MaxEnt, StochSK and SmoQyDEAC are in
+[`figures/`](figures/README.md): lattice spectra, peaks, line spectra and the
+Holstein runs. The judges write the figures behind each table next to their
+results, and the full record of what was measured is
+[`docs/TRAINING.md`](docs/TRAINING.md).
 
 ## Known limits
 
@@ -578,19 +583,6 @@ full record of what was measured is [`docs/TRAINING.md`](docs/TRAINING.md).
   machine, the solver gave up on some windows, and the report says which. All
   of them are at β of 14 or more with relative error bars near 1e-4 or below.
 
-## Other parts of the package
-
-- **The earlier VAE model** — a variational autoencoder that maps G(τ) to one
-  pole set, with latent refinement and Stage-2 fine-tuning on a single dataset.
-  See [`docs/VAE.md`](docs/VAE.md) and [`docs/TUTORIAL.md`](docs/TUTORIAL.md).
-- **Comparison with MaxEnt and DEAC** — `scripts/benchmark.py` runs
-  [`ana_cont`](https://doi.org/10.1016/j.cpc.2022.108519) MaxEnt (vendored)
-  and [SmoQyDEAC](https://scipost.org/SciPostPhysCodeb.39) (through Julia) on
-  the same data and scores all methods with the same code.
-- **Evaluation suite** — `poleflow eval` judges any method on a frozen set of
-  synthetic truths and one real Holstein dataset. See
-  [`docs/EVAL.md`](docs/EVAL.md).
-
 ## Repository layout
 
 ```
@@ -598,19 +590,21 @@ poleflow/
 ├── src/poleflow/
 │   ├── posterior.py          # the posterior report
 │   ├── fitting.py            # the fit stage of the report
-│   ├── models/               # flow model, positive form, encoder, VAE
+│   ├── resolution.py         # the windows the data resolve
+│   ├── models/               # flow model, encoder, positive form
 │   ├── physics/              # kernel, poles → G(τ), least squares, positivity
-│   ├── data/                 # readers, covariance, training priors, exact models
-│   ├── evaluation/           # the evaluation suite and its two data files
-│   ├── benchmark/            # MaxEnt and DEAC drivers
+│   ├── data/                 # readers, covariance, training prior, exact models
+│   ├── evaluation/           # test spectra of the judges and two DQMC data files
+│   ├── benchmark/            # MaxEnt on the same data (vendored ana_cont)
 │   └── cli.py                # the poleflow command
-├── scripts/run_gates.sh      # every judge of the report, for one checkpoint
-├── scripts/step3/            # training recipe and the judges of the current model
+├── scripts/train/            # the training recipe: run_training.sh
+├── scripts/judges/           # the judges of the report: run_gates.sh runs them all
+├── scripts/actest/           # ACT100
 ├── scripts/acflow/           # ACFlow's solvers on the same data (Julia)
-├── scripts/dqmc/             # DQMC runs of exactly solvable clusters (Julia)
-├── scripts/figures/          # builds figures/
-├── figures/                  # the figures, in reading order
-├── docs/                     # TRAINING (what was measured), DESIGN, EVAL, VAE, TUTORIAL
+├── scripts/dqmc/             # DQMC runs of exactly solvable clusters (Julia) and their judges
+├── scripts/figures/          # draws figures/
+├── figures/                  # four reconstructions next to established methods (PDF)
+├── docs/                     # DESIGN, TRAINING (the record), FLOW_VS_VAE
 └── tests/
 ```
 
@@ -621,15 +615,18 @@ pytest -n auto
 ```
 
 The suite checks the physics (kernel, sum rules, causality, the positivity
-certificate), the readers, the fit, and the report. It takes one to two
-minutes on a fresh clone. The tests of the report need trained checkpoints at
+certificate), the readers, the training prior, the fit, and the report. It
+takes one to two minutes on a fresh clone. The tests of the report need trained checkpoints at
 fixed paths under `out/` (named in the tests), which are not published, and
 are skipped without them.
 
 ## References
 
 References, including the closest published prior work, are in
-[`docs/DESIGN.md`](docs/DESIGN.md).
+[`docs/DESIGN.md`](docs/DESIGN.md). The first model of this project was a
+variational autoencoder; what changed is in
+[`docs/FLOW_VS_VAE.md`](docs/FLOW_VS_VAE.md), and its code is at the tag
+`v0.2.0`.
 
 ## Citation
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- The package holds the flow pipeline only. The earlier latent-variable model
+  (VAE), its training, the commands `pretrain`, `finetune` and `eval`, and the
+  scripts of experiments that did not enter the pipeline are removed. They are
+  at the tag `v0.2.0`. `docs/FLOW_VS_VAE.md` says what changed between the two
+  models.
+- `sh scripts/train/run_training.sh` is the whole recipe of the model: bank,
+  training, calibration, band table, packed file. `DEVICE` picks the GPU.
+- Scripts are in `scripts/train/` and `scripts/judges/`. The judges take no
+  VAE checkpoint any more (`run_gates.sh FLOW BANK NAME`).
+- Two options that were tried and not adopted are gone from the flow model:
+  simulator feedback and a scale of the base noise. So is resampling by a
+  pole-count classifier in the report. Checkpoints of 0.2.0 load as before
+  and give the same report.
+- Fixed: decoding a sample whose poles are all zero-width lines gave NaN in
+  single precision.
+- `figures/` holds four reconstructions next to established methods, as PDF.
+- `docs/DESIGN.md` describes the present model.
+
 ## 0.2.0
 
 - The trained model has the name of the package, poleflow. A packed

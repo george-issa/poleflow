@@ -23,7 +23,7 @@ reproduce the run except the bins.
 ## Changing the model or the report
 
 A change to the model, the fit or the report is judged on known answers before
-it is merged. The judges are in `scripts/step3/`, and the record of what was
+it is merged. The judges are in `scripts/judges/` (`run_gates.sh` runs all of them), and the record of what was
 measured is `docs/TRAINING.md`. A result is added to that record with the
 script that produced it and a figure.
 
