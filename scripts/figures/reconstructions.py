@@ -18,11 +18,19 @@
             `holstein_curves` runs those nine again with more samples for a smooth band; the
             figure uses its curves when they are there, the stored ones of the judge if not.
 
-Every figure is written as OUT/<name>.pdf (vector, fonts embedded).  No spectrum is picked by its
+Every figure is written as OUT/<name>.pdf (vector, fonts embedded), 6.75 in wide, which is the text
+width of a two-column conference page.  The text is set by LaTeX in Times when `latex` is installed,
+and by matplotlib in STIX (the same letter shapes) when it is not.  No spectrum is picked by its
 result: `lattice` shows six fixed families, `peaks` the first two draws of every family, `lines`
 and `holstein` every case of their runs at the stated setting.
+
+One theme for the four figures: poleflow is the thick blue line with its 90% band, the exact answer
+is black, a stochastic method is the thin orange line, MaxEnt the dashed green one.  The numbers in
+the corner of a panel are the errors W1 (area between the reconstructed and the exact cumulative
+weight), beside the line of their method, the lowest in bold.
 """
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -35,25 +43,43 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.legend_handler import HandlerTuple
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 
-# one colour per method, the same in every figure; line style and marker repeat the identity
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
-INK, MUTED, RULE, RANGE = "#191919", "#666666", "#d9d9d9", "#c4c4c4"
-STYLE = {"this": dict(color=BLUE, lw=1.5, ls="-", zorder=5),
-         "stoch": dict(color=ORANGE, lw=1.1, ls=(0, (4, 1.2, 1, 1.2)), zorder=4),
-         "maxent": dict(color=AQUA, lw=1.1, ls=(0, (4, 1.6)), zorder=3)}
-MARK = {"this": dict(marker="o", color=BLUE), "stoch": dict(marker="s", color=ORANGE),
-        "maxent": dict(marker="^", color=AQUA)}
+TEX = shutil.which("latex") is not None
+WIDTH = 6.75                                           # inches
+# one colour per method, the same in every figure; line width and dashes repeat the identity
+BLUE, ORANGE, AQUA, INK = "#257de0", "#f47230", "#00b894", "#191919"
+BAND = dict(color=BLUE, alpha=0.22, lw=0)
+STYLE = {"exact": dict(color=INK, lw=0.9, ls=(0, (1.2, 1.2)), zorder=6),
+         "this": dict(color=BLUE, lw=1.5, ls="-", zorder=5),
+         "stoch": dict(color=ORANGE, lw=0.8, ls="-", zorder=3),
+         "maxent": dict(color=AQUA, lw=1.2, ls=(0, (4, 1.6)), zorder=4)}
+STICK = {"exact": dict(color=INK, lw=0.8, zorder=6), "this": dict(color=BLUE, lw=1.6, alpha=0.55, zorder=3)}
 
 plt.rcParams.update({
-    "font.family": "sans-serif", "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"], "font.size": 8,
-    "axes.labelsize": 8.5, "axes.titlesize": 8.5, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5,
-    "legend.fontsize": 8, "axes.linewidth": 0.6, "xtick.major.width": 0.6, "ytick.major.width": 0.6,
-    "xtick.major.size": 3, "ytick.major.size": 3, "xtick.minor.size": 1.8, "ytick.minor.size": 1.8,
-    "xtick.minor.width": 0.5, "ytick.minor.width": 0.5, "axes.spines.top": False, "axes.spines.right": False,
+    "text.usetex": TEX, "text.latex.preamble": r"\usepackage[T1]{fontenc}\usepackage{newtxtext,newtxmath}",
+    "font.family": "serif", "font.serif": ["Times New Roman", "Times", "STIXGeneral"], "mathtext.fontset": "stix",
+    "font.size": 8, "axes.labelsize": 9, "axes.titlesize": 9, "xtick.labelsize": 8, "ytick.labelsize": 8,
+    "legend.fontsize": 8, "axes.linewidth": 0.5, "xtick.major.width": 0.5, "ytick.major.width": 0.5,
+    "xtick.major.size": 2.5, "ytick.major.size": 2.5, "xtick.minor.size": 1.5, "ytick.minor.size": 1.5,
+    "xtick.minor.width": 0.4, "ytick.minor.width": 0.4, "axes.spines.top": False, "axes.spines.right": False,
     "axes.edgecolor": INK, "axes.labelcolor": INK, "xtick.color": INK, "ytick.color": INK, "text.color": INK,
-    "legend.frameon": False, "pdf.fonttype": 42, "ps.fonttype": 42, "mathtext.fontset": "dejavusans",
-    "savefig.bbox": "tight", "savefig.pad_inches": 0.03})
+    "axes.titlepad": 3.5, "legend.frameon": False, "legend.handlelength": 2.2, "legend.columnspacing": 1.6,
+    "legend.handletextpad": 0.55, "pdf.fonttype": 42, "savefig.bbox": "tight", "savefig.pad_inches": 0.02})
+
+PCT = r"\%" if TEX else "%"
+A_LABEL, W_LABEL = r"$A(\omega)$", r"$\omega$"
+
+
+def bold(s):
+    return rf"\textbf{{{s}}}" if TEX else rf"$\mathbf{{{s}}}$"
+
+
+def title(s):
+    s = s[0].upper() + s[1:]
+    return s.replace("Falicov-Kimball", "Falicov--Kimball" if TEX else "Falicov\u2013Kimball")
 
 
 def save(fig, out, name):
@@ -64,8 +90,53 @@ def save(fig, out, name):
     print(f"-> {out / name}.pdf")
 
 
-def letter(ax, k, x=0.03, y=0.93):
-    ax.text(x, y, f"({'abcdefghijklmnop'[k]})", transform=ax.transAxes, fontsize=8.5, fontweight="bold", va="top")
+def line(key):
+    return Line2D([], [], **{k: v for k, v in STYLE[key].items() if k != "zorder"})
+
+
+def stick(key):
+    return Line2D([], [], color=STICK[key]["color"], alpha=STICK[key].get("alpha"), ls="", marker="|",
+                  markersize=9, markeredgewidth=STICK[key]["lw"])
+
+
+def legend(fig, entries, scores=True, **place):
+    """The row above the panels.  poleflow is one entry: its mean drawn over its band."""
+    known = {"exact": (line("exact"), "exact"), "exact lines": (stick("exact"), r"exact lines (height $\propto$ weight)"),
+             "this": ((Patch(**BAND), line("this")), f"poleflow (mean, 90{PCT} band)"),
+             "this lines": (stick("this"), "poleflow, lines")}
+    handles, labels = zip(*[known[e] if e in known else (line(e[0]), e[1]) for e in entries])
+    handles, labels = list(handles), list(labels)
+    if scores:
+        handles.append(Line2D([], [], ls="", marker=""))
+        labels.append(r"numbers: error $W_1$")
+    place = {"loc": "upper center", "ncol": len(handles), "bbox_to_anchor": (0.5, 1.0), **place}
+    return fig.legend(handles, labels, handler_map={tuple: HandlerTuple(ndivide=1, pad=0)}, **place)
+
+
+def panel(ax, k, drawn, top, scores=()):
+    """The letter of a panel (top left) and the errors of the methods (top right, `scores` is a list of
+    (method, W1)).  The axis is raised until both stand clear of what is drawn there: `drawn` is a list
+    of (x, y) and `top` the upper limit the curves ask for."""
+    fig = ax.figure
+    box = ax.get_position()
+    w_pt, h_pt = box.width * fig.get_figwidth() * 72, box.height * fig.get_figheight() * 72
+    x0, x1 = ax.get_xlim()
+
+    def highest(lo, hi):
+        return max((float(np.max(np.minimum(y, top)[(x >= lo) & (x <= hi)], initial=0.0)) for x, y in drawn), default=0.0)
+
+    need = [highest(x0, x0 + (x1 - x0) * 22 / w_pt) / (1 - 15 / h_pt)]
+    if scores:
+        need.append(highest(x1 - (x1 - x0) * 40 / w_pt, x1) / (1 - (5 + 9.3 * len(scores)) / h_pt))
+    top = max(top, 1.03 * max(need))
+    ax.set_ylim(0, top)
+    ax.text(0.03, 0.965, bold(f"({'abcdefghijklmnop'[k]})"), transform=ax.transAxes, fontsize=9, va="top")
+    if scores:
+        best = min(v for _, v in scores)
+        ax.legend([line(key) for key, _ in scores], [bold(f"{v:.3f}") if v == best else f"{v:.3f}" for _, v in scores],
+                  loc="upper right", bbox_to_anchor=(1.0, 1.0), borderaxespad=0.15, borderpad=0.1, handlelength=1.25,
+                  handletextpad=0.4, labelspacing=0.12, fontsize=7.5)
+    return top
 
 
 # ---------------------------------------------------------------------------------------------
@@ -121,8 +192,10 @@ def holstein(run, out, lams=H_LAMS, betas=H_BETAS, omega=H_OMEGA):
               for l in lams for b in betas)
     lim = float(np.ceil(lim))
 
-    fig, axes = plt.subplots(len(betas), len(lams), figsize=(7.0, 5.0), sharex=True, sharey="row")
+    fig, axes = plt.subplots(len(betas), len(lams), figsize=(WIDTH, 4.7), sharex=True, sharey="row")
+    fig.subplots_adjust(left=0.075, right=0.962, bottom=0.09, top=0.895, wspace=0.08, hspace=0.12)
     for i, b in enumerate(betas):
+        row = []
         for j, l in enumerate(lams):
             ax, r = axes[i, j], pick[l, b]
             assert r in usable, (l, b)
@@ -131,32 +204,27 @@ def holstein(run, out, lams=H_LAMS, betas=H_BETAS, omega=H_OMEGA):
             if f"{tag}_mean" in fine:                            # the run again with more samples
                 wf, q05, mean, q95 = (fine[f"{tag}_{q}"] for q in ("w", "q05", "mean", "q95"))
                 wd, deac, wm, me = (fine[f"{tag}_{q}"] for q in ("deac_w", "deac", "maxent_w", "maxent"))
-            ax.fill_between(wf, q05, q95, color=BLUE, alpha=0.22, lw=0, zorder=2)
-            ax.plot(wm, me, **STYLE["maxent"])
+            ax.fill_between(wf, q05, q95, zorder=2, **BAND)
             ax.plot(wd, deac, **STYLE["stoch"])
+            ax.plot(wm, me, **STYLE["maxent"])
             ax.plot(wf, mean, **STYLE["this"])
             ax.set_xlim(-lim, lim)
-            ax.set_ylim(0, None)
             ax.xaxis.set_major_locator(matplotlib.ticker.MultipleLocator(2))
             ax.xaxis.set_minor_locator(matplotlib.ticker.MultipleLocator(1))
             ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(4, min_n_ticks=3))
-            letter(ax, i * len(lams) + j)
+            row.append((ax, [(wf, q95), (wd, deac), (wm, me)], 1.05 * float(max(q95.max(), deac.max(), me.max()))))
             if i == 0:
                 ax.set_title(rf"$\lambda = {l:g}$", pad=5)
             if j == len(lams) - 1:
-                ax.text(1.03, 0.5, rf"$\beta = {b:g}$", transform=ax.transAxes, rotation=270, va="center", fontsize=8.5)
+                ax.text(1.03, 0.5, rf"$\beta = {b:g}$", transform=ax.transAxes, rotation=270, va="center", fontsize=9)
             if j == 0:
-                ax.set_ylabel(r"$A(\omega)$")
+                ax.set_ylabel(A_LABEL)
             if i == len(betas) - 1:
                 ax.set_xlabel(r"$\omega / t$")
-    handles = [matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["this"].items() if k != "zorder"}),
-               matplotlib.patches.Patch(color=BLUE, alpha=0.22, lw=0),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["stoch"].items() if k != "zorder"}),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["maxent"].items() if k != "zorder"})]
-    fig.legend(handles, ["poleflow, mean", "poleflow, 90% band", "SmoQyDEAC", "MaxEnt"], loc="upper center", ncol=4,
-               bbox_to_anchor=(0.5, 1.0), handlelength=2.6, columnspacing=1.8)
-    fig.text(0.955, 0.969, rf"$\Omega = {omega:g}$", ha="right", va="center", fontsize=8.5)
-    fig.subplots_adjust(left=0.075, right=0.955, bottom=0.09, top=0.90, wspace=0.10, hspace=0.14)
+        tops = [panel(ax, i * len(lams) + j, drawn, max(t for _, _, t in row)) for j, (ax, drawn, _) in enumerate(row)]
+        row[0][0].set_ylim(0, max(tops))                        # one y axis for the row
+    legend(fig, ["this", (("stoch"), "SmoQyDEAC"), (("maxent"), "MaxEnt")], scores=False)
+    fig.text(0.962, 0.972, rf"$\Omega = {omega:g}$", ha="right", va="center", fontsize=9)
     save(fig, out, "holstein_dqmc")
 
 
@@ -193,9 +261,10 @@ def lattice(flow_path, data, acflow_run, out, samples=200):
             cur[f"{t['name']}_{k}"] = np.asarray(cv[k])[m][::st].astype(np.float32)
         np.savez_compressed(cache, **cur)
         print(f"{t['name']}: {rep.n_accepted} of {rep.n_samples} samples", flush=True)
-    # StochSK and MaxEnt of ACFlow lie on each other on these data: a thin full line under a dashed one
-    SK = dict(color=ORANGE, lw=0.8, ls="-", zorder=3)
-    fig, axes = plt.subplots(2, 3, figsize=(7.0, 3.9))
+    score = Path(str(data).rstrip("/") + "_score.json")          # written by scripts/acflow/score.py
+    score = {t["index"]: t for t in json.load(open(score))["tests"]} if score.exists() else {}
+    fig, axes = plt.subplots(2, 3, figsize=(WIDTH, 3.75))
+    fig.subplots_adjust(left=0.07, right=0.99, bottom=0.105, top=0.865, wspace=0.23, hspace=0.36)
     for k, (ax, i) in enumerate(zip(axes.flat, SHOWN)):
         t = next(t for t in index["tests"] if t["index"] == i)
         it, n = items[i], t["name"]
@@ -203,42 +272,34 @@ def lattice(flow_path, data, acflow_run, out, samples=200):
         w = cur[f"{n}_w"]
         exact = np.gradient(it["cdf"], J.DW)
         m = np.abs(J.WG) <= 1.15 * lim
-        ax.fill_between(w, cur[f"{n}_q05"], cur[f"{n}_q95"], color=BLUE, alpha=0.22, lw=0, zorder=2)
+        drawn = [(w, cur[f"{n}_mean"]), (J.WG[m][::4], exact[m][::4])]
+        ax.fill_between(w, cur[f"{n}_q05"], cur[f"{n}_q95"], zorder=2, **BAND)
+        # StochSK and MaxEnt of ACFlow lie on each other on these data: a thin full line under a dashed one
         for key, sv in (("stoch", "StochSK"), ("maxent", "MaxEnt")):
             f = acflow_run / sv / n / "spectrum.txt"
             if f.exists():
                 ws, As = np.loadtxt(f, unpack=True)
-                ax.plot(ws, As, **(SK if key == "stoch" else STYLE[key]))
-        ax.plot(w, cur[f"{n}_mean"], **STYLE["this"])
-        ax.plot(J.WG[m][::4], exact[m][::4], color=INK, lw=0.9, ls=(0, (1.2, 1.2)), zorder=6)
+                ax.plot(ws, As, **STYLE[key])
+                drawn.append((ws, As))
+        ax.plot(*drawn[0], **STYLE["this"])
+        ax.plot(*drawn[1], **STYLE["exact"])
         ax.set_xlim(-lim, lim)
-        ax.set_ylim(0, 1.12 * max(float(cur[f"{n}_q95"].max()), float(np.quantile(exact[m], 0.999))))
         ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(4, min_n_ticks=3))
         ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(5, integer=True))
-        ax.set_title(K.NAMES.get(it["family"], it["family"]), pad=4)
-        letter(ax, k)
+        ax.set_title(title(K.NAMES.get(it["family"], it["family"])))
+        sc = [(key, score[i][sv]["w1"]) for key, sv in (("this", "poleflow"), ("stoch", "StochSK"), ("maxent", "MaxEnt"))
+              if sv in score.get(i, {})]
+        # a van Hove peak is not followed to its top: the axis ends a little above the 99.9% level of the exact curve
+        panel(ax, k, drawn, 1.12 * max(float(cur[f"{n}_q95"].max()), float(np.quantile(exact[m], 0.999))), sc)
         if k % 3 == 0:
-            ax.set_ylabel(r"$A(\omega)$")
+            ax.set_ylabel(A_LABEL)
         if k >= 3:
-            ax.set_xlabel(r"$\omega$")
-    handles = [matplotlib.lines.Line2D([], [], color=INK, lw=0.9, ls=(0, (1.2, 1.2))),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["this"].items() if k != "zorder"}),
-               matplotlib.patches.Patch(color=BLUE, alpha=0.22, lw=0),
-               matplotlib.lines.Line2D([], [], color=ORANGE, lw=0.8),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["maxent"].items() if k != "zorder"})]
-    fig.legend(handles, ["exact", "poleflow, mean", "90% band", "StochSK (ACFlow)", "MaxEnt (ACFlow)"],
-               loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.0), handlelength=2.4, columnspacing=1.5)
-    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.11, top=0.86, wspace=0.24, hspace=0.42)
+            ax.set_xlabel(W_LABEL)
+    legend(fig, ["exact", "this", ("stoch", "StochSK"), ("maxent", "MaxEnt")], scores=bool(score))
     save(fig, out, "lattice_spectra")
 
 
 # ---------------------------------------------------------------------------------------------
-def _score(ax, ours, theirs):
-    """The error of each method in the corner of a panel (area between the cumulative weights)."""
-    ax.text(0.97, 0.95, f"{ours:.3f}", transform=ax.transAxes, ha="right", va="top", fontsize=7, color=BLUE)
-    ax.text(0.97, 0.83, f"{theirs:.3f}", transform=ax.transAxes, ha="right", va="top", fontsize=7, color=AQUA)
-
-
 def peaks(run, out, beta=8.0, noise=1e-3):
     """Lorentzians, Gaussians and pole sets with complex residues: the first two draws of each family."""
     run = Path(run)
@@ -247,33 +308,30 @@ def peaks(run, out, beta=8.0, noise=1e-3):
     w = np.linspace(-6.0, 6.0, 1201)                    # the grid of basic_spectra_judge.SHOW
     families = list(dict.fromkeys(r["family"] for r in d["rows"]))
     rows = [r for fam in families for r in [r for r in d["rows"] if r["family"] == fam and f"c{r['index']}" in cur][:2]]
-    fig, axes = plt.subplots(4, 4, figsize=(7.0, 5.6))
+    fig, axes = plt.subplots(4, 4, figsize=(WIDTH, 5.1), sharex=True)
+    fig.subplots_adjust(left=0.065, right=0.99, bottom=0.075, top=0.96, wspace=0.27, hspace=0.34)
     for k, (ax, r) in enumerate(zip(axes.flat, rows)):
         A, mean, q05, q95, me = cur[f"c{r['index']}"]
-        ax.fill_between(w, q05, q95, color=BLUE, alpha=0.22, lw=0, zorder=2)
+        ax.fill_between(w, q05, q95, zorder=2, **BAND)
         ax.plot(w, me, **STYLE["maxent"])
         ax.plot(w, mean, **STYLE["this"])
-        ax.plot(w, A, color=INK, lw=0.9, ls=(0, (1.2, 1.2)), zorder=6)
+        ax.plot(w, A, **STYLE["exact"])
         ax.set_xlim(-6, 6)
-        ax.set_ylim(0, 1.3 * float(A.max()))
+        ax.xaxis.set_major_locator(matplotlib.ticker.MultipleLocator(3))
         ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(3, min_n_ticks=2))
-        ax.set_title(r["family"], pad=3)
-        _score(ax, r["fit"]["w1"], r["maxent_w1"])
-        letter(ax, k)
+        ax.set_title(title(r["family"]))
+        panel(ax, k, [(w, A), (w, mean), (w, me)], 1.12 * float(max(A.max(), mean.max(), me.max())),
+              [("this", r["fit"]["w1"]), ("maxent", r["maxent_w1"])])
         if k % 4 == 0:
-            ax.set_ylabel(r"$A(\omega)$")
-        if k >= len(rows) - 4:
-            ax.set_xlabel(r"$\omega$")
+            ax.set_ylabel(A_LABEL)
+        if k >= len(rows) - 4:                          # the last panel of its column
+            ax.set_xlabel(W_LABEL)
+            ax.tick_params(labelbottom=True)
     for ax in axes.flat[len(rows):]:
         ax.axis("off")
-    handles = [matplotlib.lines.Line2D([], [], color=INK, lw=0.9, ls=(0, (1.2, 1.2))),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["this"].items() if k != "zorder"}),
-               matplotlib.patches.Patch(color=BLUE, alpha=0.22, lw=0),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["maxent"].items() if k != "zorder"})]
-    fig.legend(handles, ["exact", "poleflow, mean", "90% band", "MaxEnt"], loc="center", handlelength=2.4,
-               bbox_to_anchor=(0.76, 0.15), title="in each panel: the error $W_1$\nof poleflow and of MaxEnt",
-               title_fontsize=7.5)
-    fig.subplots_adjust(left=0.07, right=0.985, bottom=0.075, top=0.955, wspace=0.3, hspace=0.62)
+    free = matplotlib.transforms.Bbox.union([a.get_position() for a in axes.flat[len(rows):]])
+    legend(fig, ["exact", "this", ("maxent", "MaxEnt")], loc="center", ncol=1, labelspacing=0.7,
+           bbox_to_anchor=(free.x0 + 0.5 * free.width, free.y0 + 0.5 * free.height))
     save(fig, out, "peaks")
 
 
@@ -284,39 +342,32 @@ def lines(run, out, beta=8.0, noise=1e-3):
     tag = f"known_stated_b{beta:g}_n{noise:g}"
     res, cur = json.load(open(run / f"{tag}.json")), np.load(run / f"{tag}.npz")
     rows = [r for r in res["rows"] if r["kind"] == "discrete"]
-    fig, axes = plt.subplots(3, 4, figsize=(7.0, 4.9))
+    fig, axes = plt.subplots(3, 4, figsize=(WIDTH, 4.45))
+    fig.subplots_adjust(left=0.065, right=0.99, bottom=0.09, top=0.885, wspace=0.27, hspace=0.42)
     for k, (ax, r) in enumerate(zip(axes.flat, rows)):
         i = r["k"]
         w, q, me, ex = cur[f"w{i}"], cur[f"q{i}"], cur[f"me{i}"], cur[f"ex{i}"]
         ln = cur[f"ln{i}"] if f"ln{i}" in cur else np.zeros((2, 1))
         # a sharp line's band can tower over everything else: the axis stops at 4x the peak of the mean
-        top = 1.3 * float(max(min(q[2].max(), 4.0 * q[1].max()), me.max()))
-        scale = 0.92 * top / ex[1].max()                # one scale for the exact lines and the fitted ones
-        ax.fill_between(w, q[0], q[2], color=BLUE, alpha=0.22, lw=0, zorder=2)
+        top = 1.12 * float(max(min(q[2].max(), 4.0 * q[1].max()), me.max()))
+        scale = 0.9 * top / ex[1].max()                 # one scale for the exact lines and the fitted ones
+        on, big = ln[1] > 2e-3, ex[1] > 2e-3
+        ax.fill_between(w, q[0], q[2], zorder=2, **BAND)
         ax.plot(w, me, **STYLE["maxent"])
         ax.plot(w, q[1], **STYLE["this"])
-        on, big = ln[1] > 2e-3, ex[1] > 2e-3
-        ax.vlines(ln[0][on], 0, np.minimum(ln[1][on] * scale, top), color=BLUE, lw=2.6, alpha=0.45, zorder=4)
-        ax.vlines(ex[0][big], 0, ex[1][big] * scale, color=INK, lw=0.8, zorder=6)
+        ax.vlines(ln[0][on], 0, np.minimum(ln[1][on] * scale, top), **STICK["this"])
+        ax.vlines(ex[0][big], 0, ex[1][big] * scale, **STICK["exact"])
         ax.set_xlim(float(w[0]), float(w[-1]))
-        ax.set_ylim(0, top)
         ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(3, min_n_ticks=2))
         ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(5, integer=True))
-        ax.set_title(K.NAMES.get(r["family"], r["family"]), pad=3)
-        _score(ax, r["w1"]["model"], r["w1"]["maxent"])
-        letter(ax, k)
+        ax.set_title(title(K.NAMES.get(r["family"], r["family"])))
+        panel(ax, k, [(w, q[1]), (w, me), (ex[0][big], ex[1][big] * scale)], top,
+              [("this", r["w1"]["model"]), ("maxent", r["w1"]["maxent"])])
         if k % 4 == 0:
-            ax.set_ylabel(r"$A(\omega)$")
+            ax.set_ylabel(A_LABEL)
         if k >= len(rows) - 4:
-            ax.set_xlabel(r"$\omega$")
-    handles = [matplotlib.lines.Line2D([], [], color=INK, lw=0.8),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["this"].items() if k != "zorder"}),
-               matplotlib.patches.Patch(color=BLUE, alpha=0.22, lw=0),
-               matplotlib.lines.Line2D([], [], color=BLUE, lw=2.6, alpha=0.45),
-               matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["maxent"].items() if k != "zorder"})]
-    fig.legend(handles, ["exact lines (height = weight)", "poleflow, mean", "90% band", "poleflow, lines", "MaxEnt"],
-               loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.0), handlelength=2.0, columnspacing=1.2)
-    fig.subplots_adjust(left=0.07, right=0.985, bottom=0.085, top=0.885, wspace=0.3, hspace=0.5)
+            ax.set_xlabel(W_LABEL)
+    legend(fig, ["exact lines", "this", "this lines", ("maxent", "MaxEnt")])
     save(fig, out, "line_spectra")
 
 

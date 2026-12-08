@@ -17,7 +17,9 @@
   and give the same report.
 - Fixed: decoding a sample whose poles are all zero-width lines gave NaN in
   single precision.
-- `figures/` holds four reconstructions next to established methods, as PDF.
+- `figures/` holds four reconstructions next to established methods, as PDF,
+  in one theme: text set by LaTeX in Times, 6.75 in wide, the error W₁ of every
+  method in each panel.
 - `docs/DESIGN.md` describes the present model.
 
 ## 0.2.0
