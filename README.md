@@ -88,7 +88,7 @@ pip install -e ".[dev]"
 ## Usage
 
 ```bash
-poleflow continue --bins mybins.txt --beta 8.0 --checkpoint flow.pt \
+poleflow continue --bins mybins.txt --beta 8.0 --checkpoint poleflow.pt \
                 --out report.npz --figure report.png
 ```
 
@@ -221,7 +221,7 @@ from poleflow.data import read_text_bins
 from poleflow.models.flow import load_flow
 from poleflow.posterior import continue_measured
 
-flow = load_flow("flow.pt")
+flow = load_flow("poleflow.pt")
 bins = read_text_bins("mybins.txt", beta=8.0)
 report = continue_measured(flow, bins)
 print(report.summary())
@@ -241,7 +241,7 @@ directories, the Holstein cubes, and long-format `[tau_index, G, err]` text.
 If the system has a discrete spectrum, say so:
 
 ```bash
-poleflow continue --bins mybins.txt --beta 8.0 --checkpoint flow.pt --discrete
+poleflow continue --bins mybins.txt --beta 8.0 --checkpoint poleflow.pt --discrete
 ```
 
 The data often cannot tell a line from a narrow peak, or many close lines from
@@ -281,14 +281,16 @@ residues in `residues_re` can be negative.
 
 ### Checkpoint
 
-No trained checkpoint is published yet, so the commands above cannot be run
-from a fresh clone today.
+The trained model has the name of the package, poleflow. Its checkpoint is
+not published yet and will come with the paper, so the commands above cannot
+be run from a fresh clone today. Every number in this README is from that
+checkpoint, which the record in `docs/TRAINING.md` calls `F3L_60k_s1`.
 
 A checkpoint is the weights (`.pt`) and a band table, the file
 `<checkpoint>.bands.json` beside it or the same table inside the `.pt`
 (`scripts/step3/pack_checkpoint.py` writes the two as one file). Without the
 table the second table of the report states plain sample quantiles and says
-so. `poleflow info --checkpoint flow.pt` shows whether a table is there.
+so. `poleflow info --checkpoint poleflow.pt` shows whether a table is there.
 
 The training recipe is `scripts/step3/run_lines.sh`. It is not yet a single
 command: it needs a label bank built in two passes of
