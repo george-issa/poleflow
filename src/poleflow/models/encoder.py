@@ -1,4 +1,4 @@
-r"""Transformer encoder: a variable-length, β-agnostic, noise-aware map :math:`G(\tau) \to q(z\mid G)`.
+r"""Transformer encoder: a variable-length, β-agnostic, noise-aware reading of :math:`G(\tau)`.
 
 The problem this solves
 -----------------------
@@ -76,7 +76,6 @@ from __future__ import annotations
 import math
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 from ..physics.forward import matsubara_from_tau
@@ -126,15 +125,11 @@ class GreensEncoder(nn.Module):
     r"""Transformer encoder over imaginary-time slices.
 
     A pre-LayerNorm :class:`torch.nn.TransformerEncoder` (GELU feed-forward)
-    reads one token per slice plus a ``CLS`` summary token; ``mu`` and
-    ``logvar`` are read off the ``CLS`` output.
+    reads one token per slice plus a ``CLS`` summary token.  The flow model
+    attends to all of its outputs.
 
     Parameters
     ----------
-    latent_dim
-        Size of the latent code.  Keep it near the intrinsic dimensionality of
-        the physics family being modelled: an over-wide bottleneck leaves most
-        dimensions inert and makes posterior collapse cheaper for the optimiser.
     d_model, n_layers, n_heads, d_ff
         Transformer geometry.  Capacity here is what lets longer training buy
         better spectra, so these are the knobs to scale.
@@ -144,7 +139,6 @@ class GreensEncoder(nn.Module):
 
     def __init__(
         self,
-        latent_dim: int = 8,
         d_model: int = 128,
         n_layers: int = 4,
         n_heads: int = 8,
@@ -154,7 +148,6 @@ class GreensEncoder(nn.Module):
         dropout: float = 0.0,
     ) -> None:
         super().__init__()
-        self.latent_dim = int(latent_dim)
         self.n_matsubara = int(n_matsubara)
         self.time_features = TimeFeatures(n_fourier)
 
@@ -177,33 +170,8 @@ class GreensEncoder(nn.Module):
             layer, num_layers=n_layers, enable_nested_tensor=False
         )
         self.norm = nn.LayerNorm(d_model)
-        self.to_mu = nn.Linear(d_model, latent_dim)
-        self.to_logvar = nn.Linear(d_model, latent_dim)
-
-        # Start with an informative, fairly sharp posterior.  A near-zero
-        # initialisation of `to_mu` is tempting (it starts close to the prior and
-        # keeps the KL small) but it makes z a constant, so the decoder receives
-        # no signal to learn from and the encoder has to bootstrap itself out of
-        # a flat region -- an easy way to sit at zero active units for thousands
-        # of steps.  Default weights plus a negative logvar bias
-        # (sigma ~ 0.2) let the code carry information from step one; the KL term
-        # is what pushes it back towards the prior, not the initialisation.
-        nn.init.zeros_(self.to_mu.bias)
-        nn.init.constant_(self.to_logvar.bias, -3.0)
-        nn.init.normal_(self.to_logvar.weight, std=1e-3)
-
-    def forward(
-        self,
-        g_hat: torch.Tensor,
-        x: torch.Tensor,
-        sigma_hat: torch.Tensor | None = None,
-        beta: torch.Tensor | float | None = None,
-        mask: torch.Tensor | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        r"""``(mu, logvar)`` read off the ``CLS`` output of :meth:`tokens`."""
-        h, _ = self.tokens(g_hat, x, sigma_hat=sigma_hat, beta=beta, mask=mask)
-        summary = h[:, 0]
-        return self.to_mu(summary), self.to_logvar(summary)
+    def forward(self, g_hat, x, sigma_hat=None, beta=None, mask=None):
+        return self.tokens(g_hat, x, sigma_hat=sigma_hat, beta=beta, mask=mask)
 
     def tokens(
         self,
@@ -233,8 +201,7 @@ class GreensEncoder(nn.Module):
         (h, keep)
             ``h`` is ``(B, 1 + L, d_model)``: the normalised ``CLS`` output
             followed by one output per time slice; ``keep`` ``(B, 1 + L)`` is
-            ``False`` on padding.  :meth:`forward` reads ``(mu, logvar)`` off
-            ``h[:, 0]``; a conditional sampler can attend to all of ``h``.
+            ``False`` on padding.
         """
         B, L = g_hat.shape
         if x.ndim == 1:

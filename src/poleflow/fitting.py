@@ -76,8 +76,6 @@ class FitOptions:
     discrete: bool = False
     positive: bool | str = False
     firm: bool | str = "auto"
-    #: the samples are resampled by a pole-count model afterwards: no positive and no firmer fit
-    resampled: bool = False
     # constants of poleflow.posterior
     floor_trigger: float = 0.1
     floor_lowered_by: float = 4.0
@@ -155,8 +153,7 @@ def fit_samples(flow, G, x, sigma, xf, Gf, sf, W, beta: float, bins, n_samples: 
         d = d @ W.T.to(d.dtype)
         return (d * d).mean(-1)
 
-    z, norm = flow.sample_coords(G, x, beta, sigma=sigma, n_samples=S, generator=g,
-                                 inv_sqrt_R=W, x_fit=xf, G_fit=Gf, sigma_fit=sf)
+    z, norm = flow.sample_coords(G, x, beta, sigma=sigma, n_samples=S, generator=g)
     raw = flow.coords.decode(z, norm=norm, nu_max=flow.nu_max(beta))
     c_raw = chi2_with(fwd0, raw)
     spread = math.sqrt(2.0 / L) if opt.chi2_spread is None else float(opt.chi2_spread)
@@ -343,7 +340,7 @@ def fit_samples(flow, G, x, sigma, xf, Gf, sf, W, beta: float, bins, n_samples: 
         # on poles no wider than the trained floor), and nowhere else
         wanted = narrow_flag
         pos_diag["positive_auto"] = bool(wanted)
-    if wanted and bool(acc.any()) and not opt.resampled:
+    if wanted and bool(acc.any()):
         from .models.amplitude import PositiveForm
         from .models.flow import negative_weight
 
@@ -412,7 +409,7 @@ def fit_samples(flow, G, x, sigma, xf, Gf, sf, W, beta: float, bins, n_samples: 
     tethers = sorted(float(v) for v in opt.firm_tethers if float(v) > lam)
     # not when the positive fit is asked for: where that fit did not take, the firmer one was worse
     if (want_firm and not wanted and held is None and factor == 1.0 and usable is None
-            and not opt.resampled and bool(acc.any()) and tethers):
+            and bool(acc.any()) and tethers):
         ps_f = PoleSet(*(getattr(ps, k).clone() for k in _KEYS))
         c_f, level = c2.clone(), torch.full((S,), float(lam))
         for t in tethers:                           # a firmer fit that reaches the data replaces a looser one

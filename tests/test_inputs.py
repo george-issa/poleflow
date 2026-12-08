@@ -105,7 +105,8 @@ def test_the_command_reads_a_file_that_stops_before_beta_and_refuses_a_spin_summ
     short, doubled = tmp_path / "short.txt", tmp_path / "doubled.txt"
     np.savetxt(short, bins[:, :-1])
     np.savetxt(doubled, 2.0 * bins)
-    args = lambda path: argparse.Namespace(bins=str(path), beta=BETA, sign_flip=None, endpoint="auto")
+    args = lambda path: argparse.Namespace(bins=str(path), beta=BETA, sign_flip=None, endpoint="auto",
+                                            min_eigenvalue=1e-10)
     mg = _load_measured(args(short))
     assert mg.meta["endpoint_appended"] and "appended as 1 - G(0)" in capsys.readouterr().out
     with pytest.raises(SystemExit) as e:
@@ -135,7 +136,8 @@ def test_the_sum_rule_allows_the_scatter_of_independent_noise_at_the_two_ends(tm
     assert refused <= 1                                                        # four standard errors
     path = tmp_path / "noisy.txt"
     np.savetxt(path, make_bins(noise=0.1, seed=3, exact_sum_rule=False))
-    _load_measured(argparse.Namespace(bins=str(path), beta=BETA, sign_flip=None, endpoint="included"))
+    _load_measured(argparse.Namespace(bins=str(path), beta=BETA, sign_flip=None, endpoint="included",
+                                      min_eigenvalue=1e-10))
     exact = from_bins(make_bins(), BETA).check_sum_rule()                      # exact in every bin: as before
     assert exact["ok"] and exact["tolerance"] == 5e-3
     for wrong in (2.0, 1.2, 0.5):                                             # still refused, whatever the noise

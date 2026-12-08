@@ -101,7 +101,7 @@ def band_levels(table: dict | None, rel_noise: float, beta: float) -> dict:
     prior, the central 90% of their spectral weight in a frequency window
     holds the truth about 93-96% of the time.  A band table, fitted and
     tested on such draws (:func:`fit_band_table`,
-    ``scripts/step3/fit_band_calibration.py``) and shipped beside the
+    ``scripts/train/fit_band_calibration.py``) and shipped beside the
     checkpoint, says which central level to quote for each target, per
     stratum of relative error bar (and beta).  Without a table the levels
     are the targets themselves.
@@ -789,7 +789,6 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                        lam: float = 10.0, generator: torch.Generator | None = None,
                        x_fit=None, G_fit=None, sigma_fit=None,
                        max_births: int = 2, sigma_floor: float | None = None,
-                       count_model=None, count_floor: float = 0.02,
                        band_calibration="auto", floor_factor="auto",
                        discrete: bool = False, resolved: bool = True, edges=None,
                        chi2_spread: float | None = None, box_sigma: float | None = None,
@@ -858,13 +857,6 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         (``flow.meta["band_calibration"]``) if there is one; ``None`` reports
         plain sample quantiles.  The samples (``poles``) and the pointwise
         band of :math:`A(\omega)` are never changed by it.
-    count_model
-        A :class:`~poleflow.models.count.CountPosterior`.  When given, the
-        accepted samples are resampled so that their pole counts follow the
-        classifier's :math:`p(n \mid G)` instead of the flow's own, which
-        barely depends on the data (``count_floor`` mixes in a uniform share
-        to bound the weights).  The effective sample size is reported in
-        ``diagnostics``.
     floor_factor
         The fit's width floor, as a divisor of the trained one
         (:class:`~poleflow.models.flow.LoweredFloor`).  ``"auto"`` (default)
@@ -933,8 +925,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         another; their 90% intervals held the truth 0.67 to 0.85 of the
         time on ACT100.  When fewer than :data:`POSITIVE_VIABLE` of the
         samples reach the data in the positive form the first fit is
-        reported as it is, and the summary says so.  Not done with a
-        ``count_model``.  Use it for spectra of a few lines or narrow
+        reported as it is, and the summary says so.  Use it for spectra of a few lines or narrow
         peaks: there the error of the mean spectrum was 0.5 to 0.9 of
         that of the first fit.  A broad peak narrower than the data
         resolve is drawn as a few sharp ones (error 1.1 to 1.4 times),
@@ -953,9 +944,8 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         none is narrower than without it.  When fewer than
         :data:`FIRM_VIABLE` of the samples reach the data at the firmer
         tether the first fit is reported as it is.  Not made with the
-        positive fit, with a lowered width floor, with zero-width lines
-        or with a ``count_model``.  It costs one more
-        fit, about as long as the first.
+        positive fit, with a lowered width floor or with zero-width lines.
+        It costs one more fit, about as long as the first.
     discrete
         State that the spectrum is a set of discrete lines (an atom, a
         molecule, a finite cluster).  Poles the flow pins at its width
@@ -1025,7 +1015,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
         chi2_target=chi2_target, chi2_spread=chi2_spread, accept_sigma=accept_sigma, lam=lam,
         max_births=max_births, floor_factor=floor_factor, discrete=bool(discrete),
         positive=POSITIVE_FIT if positive is None else positive,
-        firm=FIRM_FIT if firm is None else firm, resampled=count_model is not None,
+        firm=FIRM_FIT if firm is None else firm,
         floor_trigger=FLOOR_TRIGGER, floor_lowered_by=FLOOR_FACTOR, floor_within=FLOOR_WITHIN,
         floor_follow=FLOOR_FOLLOW, line_fit=LINE_FIT, peaks_fit_below=PEAKS_FIT_BELOW,
         lines_viable=LINES_VIABLE, line_rounds=LINE_ROUNDS, positive_tail=POSITIVE_TAIL,
@@ -1077,22 +1067,6 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
     sel = PoleSet(*(getattr(ps, k)[acc] for k in ("eps", "gamma", "a", "b")))
     n_pres = (sel.a != 0).sum(-1)
     chi2_sel = c2[acc]
-    count_diag = {}
-    if count_model is not None:
-        from .models.count import resample_by_count
-        p_n = count_model.probs(G, x, beta, sigma=sigma)[0]
-        before = float(n_pres.float().mean())
-        take, count_diag = resample_by_count(p_n, n_pres, generator=g, floor=count_floor)
-        sel = PoleSet(*(getattr(sel, k)[take] for k in ("eps", "gamma", "a", "b")))
-        n_pres, chi2_sel = n_pres[take], chi2_sel[take]
-        count_diag.update(count_mean_before=before, count_mean_after=float(n_pres.float().mean()))
-        if count_diag["count_mass_covered"] < 0.5:
-            warnings.append(f"the samples contain pole counts holding only "
-                            f"{count_diag['count_mass_covered']:.0%} of the count posterior; "
-                            "draw more samples.")
-        elif count_diag["count_ess"] < 8:
-            warnings.append(f"only {count_diag['count_ess']:.0f} effective samples after matching "
-                            "the pole-count posterior; draw more samples.")
     if float(n_pres.float().median()) >= flow.P:
         warnings.append(f"the accepted samples use all {flow.P} pole slots; the spectrum may need "
                         "more structure than the model can place.")
@@ -1438,7 +1412,7 @@ def continue_posterior(flow, G, x, beta: float, sigma, inv_sqrt_R=None, bins=Non
                      "weight_on_narrow_poles": narrow_share,
                      "band_levels": lev, "resolved_band_levels": lev_r,
                      "resolved_band_calibrated": bool(rtable), "first_fit_accepted": int(acc.sum()),
-                     **pos_diag, **firm_diag, **count_diag})
+                     **pos_diag, **firm_diag})
 
 
 def check_measured(mg) -> None:

@@ -74,11 +74,6 @@ __all__ = [
     "PoleSet",
     "DISPERSIVE_SCALE",
     "spectral_from_poles",
-    "tail_coefficients",
-    "windowed_moments",
-    "effective_pole_count",
-    "per_pole_extrema",
-    "spectral_norm",
     "cumulative_from_poles",
     "line_density",
 ]
@@ -282,90 +277,3 @@ def line_density(eps: torch.Tensor, gamma: torch.Tensor, a: torch.Tensor,
     out.index_put_((row, j), w * (1.0 - t) / cell[j], accumulate=True)
     out.index_put_((row, j + 1), w * t / cell[j + 1], accumulate=True)
     return out
-
-
-def spectral_norm(a: torch.Tensor) -> torch.Tensor:
-    r""":math:`\int A(\omega)\,d\omega = \sum_p a_p`, exactly (each Lorentzian integrates to 1)."""
-    return a.sum(dim=-1)
-
-
-def tail_coefficients(
-    eps: torch.Tensor,
-    gamma: torch.Tensor,
-    a: torch.Tensor,
-    b: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    r"""Leading large-:math:`|\omega|` tail coefficients of :math:`A`.
-
-    Returns ``(c1, c2)`` in :math:`A(\omega) \simeq c_1/\omega + c_2/\omega^2`:
-
-    .. math::
-        c_1 = -\frac{1}{\pi}\sum_p b_p, \qquad
-        c_2 = \frac{1}{\pi}\sum_p \big(a_p\gamma_p - b_p\varepsilon_p\big).
-
-    A physical spectral function has :math:`c_1 = 0`; the decoder enforces this
-    by construction, so this function is a *diagnostic*, not a penalty.
-    """
-    c1 = -b.sum(dim=-1) / math.pi
-    c2 = (a * gamma - b * eps).sum(dim=-1) / math.pi
-    return c1, c2
-
-
-def windowed_moments(
-    eps: torch.Tensor,
-    gamma: torch.Tensor,
-    a: torch.Tensor,
-    b: torch.Tensor,
-    omega: torch.Tensor,
-    order: int = 2,
-) -> torch.Tensor:
-    r"""Spectral moments :math:`\int_{-W}^{W} \omega^k A(\omega)\,d\omega`.
-
-    **Windowed on purpose.**  A simple pole expansion has a :math:`1/\omega^2`
-    tail, so :math:`M_k` for :math:`k \ge 1` diverges over the whole real line
-    (logarithmically for :math:`k=1`).  Only :math:`M_0` is grid-free; every
-    higher moment is a window-dependent quantity and is reported as such.
-
-    ``omega`` must be a uniform ascending grid; integration is by the trapezoid
-    rule on that grid.
-    """
-    A = spectral_from_poles(eps, gamma, a, b, omega)     # (B, M)
-    w = omega if omega.ndim == 1 else omega[0]
-    out = []
-    for k in range(order + 1):
-        integrand = A * (w**k).unsqueeze(0)
-        out.append(torch.trapezoid(integrand, w, dim=-1))
-    return torch.stack(out, dim=-1)                      # (B, order+1)
-
-
-def effective_pole_count(a: torch.Tensor) -> torch.Tensor:
-    r"""Participation ratio :math:`1 / \sum_p a_p^2` -- a threshold-free pole count.
-
-    Equals :math:`N` when :math:`N` poles share the weight equally and 1 when a
-    single pole carries all of it.  Unlike a magnitude threshold it cannot be
-    inflated by a dusting of near-zero weights, which makes it the right
-    quantity for asking whether the model spends only the poles the data
-    supports.  Assumes :math:`\sum_p a_p = 1`.
-    """
-    return 1.0 / (a.pow(2).sum(dim=-1) + 1e-12)
-
-
-def per_pole_extrema(
-    gamma: torch.Tensor,
-    a: torch.Tensor,
-    b: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    r"""Closed-form :math:`\max_\omega A_p` and :math:`\min_\omega A_p` per pole.
-
-    .. math::
-        \max_\omega A_p = \frac{a_p + \sqrt{a_p^2+b_p^2}}{2\pi\gamma_p},
-        \qquad
-        \min_\omega A_p = \frac{a_p - \sqrt{a_p^2+b_p^2}}{2\pi\gamma_p} .
-
-    Both scale as :math:`1/\gamma_p`, which is the quantitative statement of why
-    a pole collapsing onto the real axis blows up the spectrum.  The ``min`` is
-    identically zero when ``b = 0`` and strictly negative otherwise.
-    """
-    rad = torch.sqrt(a * a + b * b)
-    scale = 1.0 / (2.0 * math.pi * gamma)
-    return (a + rad) * scale, (a - rad) * scale

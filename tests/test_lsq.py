@@ -1,6 +1,5 @@
 """The least-squares solver and the exact pole Jacobian it runs on."""
 
-import math
 
 import torch
 

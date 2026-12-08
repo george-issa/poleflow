@@ -10,12 +10,10 @@ import os
 
 import numpy as np
 import pytest
-import torch
 
 from poleflow.data import (
     gissa_cube_axes,
     read_gissa_cube,
-    read_long_text_bins,
     read_model_params,
     read_smoqy_dir,
 )
@@ -31,7 +29,6 @@ if REAL.is_dir():
         if pos.is_dir() and any(f.endswith(".jld2") for f in os.listdir(pos)):
             BOND_HOLSTEIN = str(REAL / cand)
             break
-RICHARD = str(REAL / "gL96all_richard.txt")
 GISSA_AC = str(REAL / "gIssa" / "for_george_ac.jld2")
 GISSA_DOS = str(REAL / "gIssa" / "george_DOS.jld2")
 
@@ -66,14 +63,6 @@ def test_smoqy_v1_directory():
     assert mg.meta["layout"].startswith("v1")
 
 
-@pytest.mark.skipif(not os.path.exists(RICHARD), reason="long-text bins absent")
-def test_long_text_bins_detect_the_negative_convention():
-    mg = read_long_text_bins(RICHARD, beta=12.0)
-    _sane(mg, 12.0)
-    # the source stores G = -<T c c^dag>; detection must have flipped it
-    assert mg.meta.get("sign_flip") is True or float(mg.mean[0]) > 0
-
-
 @pytest.mark.skipif(not os.path.exists(GISSA_AC), reason="gissa cube absent")
 def test_gissa_cube_half_filling_cell_with_reference():
     axes = gissa_cube_axes()
@@ -96,11 +85,3 @@ def test_gissa_cube_half_filling_cell_with_reference():
 def test_gissa_cube_rejects_off_axis_values():
     with pytest.raises(ValueError, match="not on the cube axis"):
         read_gissa_cube(GISSA_AC, beta=10.0, omega=1.0, n=0.33, lam=0.35)
-
-
-def test_long_text_parser_validates_the_tiling(tmp_path):
-    bad = tmp_path / "bad.txt"
-    rows = [(i, 0.5, 0.01) for i in range(5)] + [(i, 0.5, 0.01) for i in range(4)]
-    np.savetxt(bad, np.array(rows))
-    with pytest.raises(ValueError):
-        read_long_text_bins(str(bad), beta=1.0)

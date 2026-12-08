@@ -1,12 +1,10 @@
-"""Tests for the three-way benchmark harness.
+"""Tests of the MaxEnt comparator and of the scoring it shares with the report.
 
-The solver wrappers are skipped when their backends are absent, but the parts
-that would silently corrupt a comparison table -- convention agreement between
-the three kernels, the shared scoring path, and the "no method is ground truth"
-labelling -- always run.
+The solver test is skipped when ana_cont does not import; the parts that would
+silently corrupt a comparison table -- convention agreement between the
+kernels and the shared scoring path -- always run.
 """
 
-import math
 
 import numpy as np
 import pytest
@@ -14,14 +12,9 @@ import torch
 
 from poleflow.benchmark import (
     ContinuationResult,
-    agreement_matrix,
     backtransform,
-    compare,
-    deac_available,
-    format_table,
     maxent_available,
     reconstruction_chi2,
-    run_deac,
     run_maxent,
 )
 from poleflow.data import from_bins
@@ -51,7 +44,7 @@ def known_case(n_tau=81, n_bins=800, noise=1e-3, seed=0):
 
 
 # --------------------------------------------------------------------------- #
-# The thing that makes a three-way comparison meaningful at all
+# The thing that makes a comparison meaningful at all
 # --------------------------------------------------------------------------- #
 
 def test_all_three_kernels_agree():
@@ -143,73 +136,6 @@ def test_mean_and_bin_chi2_differ_by_the_bin_count():
 
 
 # --------------------------------------------------------------------------- #
-# Comparator bookkeeping
-# --------------------------------------------------------------------------- #
-
-def _fake(method, centre, omega):
-    A = np.exp(-0.5 * ((omega - centre) / 0.6) ** 2)
-    A /= np.trapezoid(A, omega)
-    return ContinuationResult(method=method, omega=omega, A=A)
-
-
-def test_agreement_matrix_is_symmetric_with_zero_diagonal():
-    omega = np.linspace(-8, 8, 801)
-    rs = [_fake("a", 0.0, omega), _fake("b", 0.5, omega), _fake("c", 2.0, omega)]
-    labels, M = agreement_matrix(rs)
-    assert labels == ["a", "b", "c"]
-    assert np.allclose(M, M.T)
-    assert np.allclose(np.diag(M), 0.0)
-    assert M[0, 2] > M[0, 1], "further apart should score further apart"
-
-
-def test_compare_against_a_reference_is_labelled_as_agreement_not_accuracy():
-    omega = np.linspace(-8, 8, 801)
-    rs = [_fake("a", 0.0, omega), _fake("b", 0.4, omega)]
-    cmp = compare(rs, reference="a", beta=BETA)
-    assert "vs_truth" not in cmp
-    assert cmp["vs_reference"]["reference"] == "a"
-    assert "not accuracy" in cmp["vs_reference"]["caveat"]
-    assert "b" in cmp["vs_reference"]["scores"]
-
-
-def test_compare_against_truth_scores_every_method():
-    omega = np.linspace(-8, 8, 801)
-    truth = (omega, _fake("t", 0.0, omega).A)
-    rs = [_fake("a", 0.0, omega), _fake("b", 1.0, omega)]
-    cmp = compare(rs, truth=truth, beta=BETA)
-    assert set(cmp["vs_truth"]) == {"a", "b"}
-    assert cmp["vs_truth"]["a"]["w1"] < cmp["vs_truth"]["b"]["w1"]
-    assert cmp["resolution"] == pytest.approx(math.pi / BETA)
-    assert "pairwise L2" in format_table(cmp)
-
-
-def test_compare_rejects_a_bad_reference_name():
-    omega = np.linspace(-8, 8, 401)
-    with pytest.raises(ValueError, match="not among the results"):
-        compare([_fake("a", 0.0, omega)], reference="nope")
-
-
-def test_non_overlapping_grids_are_rejected():
-    a = _fake("a", 0.0, np.linspace(-8, -4, 201))
-    b = _fake("b", 0.0, np.linspace(4, 8, 201))
-    with pytest.raises(ValueError, match="do not overlap"):
-        agreement_matrix([a, b])
-
-
-def test_resolution_smoothing_suppresses_stochastic_roughness():
-    """Peak counts are only comparable once both sides are at one resolution."""
-    from poleflow.metrics import find_peaks
-
-    omega = np.linspace(-8, 8, 1601)
-    smooth = _fake("s", 0.0, omega).A
-    rng = np.random.default_rng(0)
-    rough = smooth * (1.0 + 0.25 * rng.standard_normal(omega.size))
-    assert len(find_peaks(rough, omega)) > 10
-    assert len(find_peaks(rough, omega, resolution=math.pi / BETA)) <= 3
-    assert len(find_peaks(smooth, omega, resolution=math.pi / BETA)) == 1
-
-
-# --------------------------------------------------------------------------- #
 # The solvers themselves
 # --------------------------------------------------------------------------- #
 
@@ -225,10 +151,9 @@ def test_maxent_recovers_a_known_two_peak_spectrum():
     assert np.isfinite(res.chi2) and np.isfinite(res.chi2_target)
     assert res.G_recon is not None and res.G_recon.shape == mg.tau.shape
 
-    from poleflow.metrics import matched_peak_error
-    m = matched_peak_error(res.A, A_true, omega, resolution=math.pi / BETA)
-    assert m["n_matched"] == 2, m
-    assert m["d_omega"] < 0.3, m
+    for side in (omega < 0, omega > 0):                      # one peak on each side, where the true one is
+        at = omega[side][np.argmax(res.A[side])]
+        assert abs(at - omega[side][np.argmax(A_true[side])]) < 0.3, at
 
 
 @pytest.mark.skipif(not maxent_available(), reason="ana_cont did not import")
@@ -240,36 +165,3 @@ def test_maxent_diagonal_and_full_covariance_both_run():
     assert a.meta["full_covariance"] is False
     assert b.meta["full_covariance"] is True
     assert np.isfinite(a.A).all() and np.isfinite(b.A).all()
-
-
-@pytest.mark.skipif(not deac_available(), reason="julia + SmoQyDEAC unavailable")
-def test_deac_recovers_a_known_two_peak_spectrum():
-    mg, poles = known_case()
-    omega = np.linspace(-10, 10, 201)
-    res = run_deac(mg, omega=omega, num_bins=4, runs_per_bin=4, generations=4000)
-    A_true = poles.spectral(torch.as_tensor(omega, dtype=DT))[0].numpy()
-
-    assert abs(res.norm - np.trapezoid(A_true, omega)) < 0.05
-    assert res.A_std is not None and (res.A_std >= 0).all()
-    from poleflow.metrics import matched_peak_error
-    m = matched_peak_error(res.A, A_true, omega, resolution=math.pi / BETA)
-    assert m["n_matched"] == 2, m
-    assert m["d_omega"] < 0.3, m
-
-
-@pytest.mark.skipif(not deac_available(), reason="julia + SmoQyDEAC unavailable")
-def test_deac_rejects_an_uneven_grid():
-    mg, _ = known_case(n_tau=41, n_bins=100)
-    with pytest.raises(ValueError, match="evenly spaced"):
-        run_deac(mg, omega=np.geomspace(1.0, 10.0, 51))
-
-
-def test_deac_reports_a_missing_backend_loudly():
-    """A missing comparator must raise, never quietly vanish from a table."""
-    import shutil
-
-    mg, _ = known_case(n_tau=21, n_bins=50)
-    if shutil.which("julia") is not None:
-        pytest.skip("julia present; the no-julia path cannot be exercised here")
-    with pytest.raises(RuntimeError, match="julia not found"):
-        run_deac(mg)

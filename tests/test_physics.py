@@ -18,14 +18,10 @@ from poleflow.physics import (
     PoleGreens,
     PoleSet,
     SpectralQuadrature,
-    effective_pole_count,
     fermi_kernel,
-    gaussian_mixture_spectrum,
     greens_matsubara,
     matsubara_from_tau,
-    per_pole_extrema,
     spectral_from_poles,
-    tail_coefficients,
 )
 
 DT = torch.float64
@@ -246,22 +242,6 @@ def test_tau_space_and_matsubara_forward_maps_agree():
     assert torch.allclose(num[..., 1], exact.imag, atol=1e-5)
 
 
-def test_gaussian_mixture_shares_the_quadrature():
-    """The synthetic-data spectrum and the model spectrum use one rule."""
-    g = torch.Generator().manual_seed(11)
-    w = torch.softmax(torch.randn(3, 2, generator=g, dtype=DT), dim=-1)
-    mu = 12.0 * torch.randn(3, 2, generator=g, dtype=DT)
-    sigma = 1.0 + 6.0 * torch.rand(3, 2, generator=g, dtype=DT)
-    quad = SpectralQuadrature(nu_c=200.0, h=0.09, dtype=DT)
-
-    A = gaussian_mixture_spectrum(w, mu, sigma, quad.nodes)
-    assert torch.allclose(quad.integrate(A), w.sum(-1), atol=1e-10)
-
-    K = PoleGreens(quad).kernel_matrix(torch.linspace(0, 1, 41, dtype=DT))
-    G = (A * quad.weights) @ K
-    assert torch.allclose(G[:, 0] + G[:, -1], w.sum(-1), atol=1e-10)
-
-
 def test_forward_map_is_differentiable():
     poles = random_poles(B=2, P=4, seed=31, complex_residues=True)
     for t in (poles.eps, poles.gamma, poles.a, poles.b):
@@ -292,34 +272,14 @@ def test_spectral_function_is_nonnegative_for_real_residues():
     assert (A >= 0).all()
 
 
-def test_complex_residues_make_individual_poles_go_negative():
-    """Documented pathology: b != 0 forces min_omega A_p < 0, scaling as 1/gamma."""
-    poles = random_poles(B=2, P=5, seed=17, complex_residues=True)
-    amax, amin = per_pole_extrema(poles.gamma, poles.a, poles.b)
-    assert (amin < 0).any()
-    p = poles[0:1]
-    p = PoleSet(p.eps[:, :1], p.gamma[:, :1], p.a[:, :1], p.b[:, :1])
-    span = 400 * p.gamma.item()
-    w = torch.linspace(p.eps.item() - span, p.eps.item() + span, 400001, dtype=DT)
-    A = p.spectral(w)
-    assert abs(A.max().item() - amax[0, 0].item()) < 1e-5 * abs(amax[0, 0].item())
-    assert abs(A.min().item() - amin[0, 0].item()) < 1e-5 * abs(amin[0, 0].item())
-
-
-def test_tail_coefficients():
-    """c1 = 0 under the zero-sum constraint; c2 matches a large-omega evaluation."""
+def test_the_tail_falls_as_one_over_omega_squared():
+    """With sum b = 0 there is no 1/omega tail; the 1/omega^2 coefficient matches a large-omega evaluation."""
     poles = random_poles(B=2, P=4, seed=19, complex_residues=True)
-    c1, c2 = tail_coefficients(poles.eps, poles.gamma, poles.a, poles.b)
+    c1 = -poles.b.sum(-1) / math.pi
+    c2 = (poles.a * poles.gamma - poles.b * poles.eps).sum(-1) / math.pi
     assert torch.allclose(c1, torch.zeros_like(c1), atol=1e-14)
     w = torch.tensor([1e6], dtype=DT)
     assert torch.allclose(poles.spectral(w)[:, 0] * w[0] ** 2, c2, rtol=1e-5)
-
-
-def test_positive_tail_for_real_residues():
-    """b = 0 makes the 1/omega^2 tail coefficient strictly positive."""
-    poles = random_poles(B=3, P=5, seed=21, complex_residues=False)
-    _, c2 = tail_coefficients(poles.eps, poles.gamma, poles.a, poles.b)
-    assert (c2 > 0).all()
 
 
 def test_lorentzian_weight_normalisation():
@@ -331,12 +291,6 @@ def test_lorentzian_weight_normalisation():
     omega = torch.linspace(-W, W, 400001, dtype=DT)
     numeric = torch.trapezoid(poles.spectral(omega), omega, dim=-1)[0]
     assert abs(numeric.item() - window.sum().item()) < 1e-5
-
-
-def test_effective_pole_count():
-    a = torch.tensor([[0.25, 0.25, 0.25, 0.25], [1.0, 0.0, 0.0, 0.0]], dtype=DT)
-    assert torch.allclose(effective_pole_count(a),
-                          torch.tensor([4.0, 1.0], dtype=DT), atol=1e-6)
 
 
 def test_unit_conversion_roundtrip_and_rescaling():
@@ -441,4 +395,3 @@ def test_the_jacobian_can_be_limited_to_the_poles_that_move():
     G4, _ = fwd.jacobian(only, x, active=torch.zeros(B, P, dtype=torch.bool))
     exact = (only.a.unsqueeze(-1) * fermi_kernel(x.reshape(1, 1, -1), eps.unsqueeze(-1))).sum(1)
     assert float((G4 - exact).abs().max()) < 1e-14
-

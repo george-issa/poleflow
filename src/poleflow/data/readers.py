@@ -44,11 +44,14 @@ from .real import MeasuredGreens, from_bins
 __all__ = [
     "read_model_params",
     "read_smoqy_dir",
-    "read_long_text_bins",
     "read_gissa_cube",
     "gissa_cube_axes",
 ]
 
+
+# --------------------------------------------------------------------------- #
+# SmoQyDQMC simulation directories (v1 JLD2-per-bin and v2.x HDF5 layouts)
+# --------------------------------------------------------------------------- #
 
 def read_model_params(sim_dir: str) -> dict:
     """``beta``, ``dtau``, ``L_tau`` from a SmoQyDQMC ``model_summary.toml``.
@@ -74,10 +77,6 @@ def read_model_params(sim_dir: str) -> dict:
         raise ValueError(f"{sorted(missing)} not found in {path}")
     return params
 
-
-# --------------------------------------------------------------------------- #
-# SmoQyDQMC simulation directories (v1 JLD2-per-bin and v2.x HDF5 layouts)
-# --------------------------------------------------------------------------- #
 
 def _read_smoqy_v1_bins(sim_dir: str, r1: int, r2: int) -> np.ndarray:
     """v1 layout: one JLD2 file per bin, correlations behind an object ref."""
@@ -176,41 +175,6 @@ def read_smoqy_dir(
 # --------------------------------------------------------------------------- #
 # Long-format text bins
 # --------------------------------------------------------------------------- #
-
-def read_long_text_bins(
-    path: str,
-    beta: float,
-    sign_flip: bool | None = None,
-    dtype: torch.dtype = torch.float64,
-) -> MeasuredGreens:
-    r"""Parse a stack of per-bin ``[tau_index, G, (error)]`` blocks.
-
-    Each block runs ``tau_index = 0 .. L`` (endpoint-inclusive); the block
-    length and the bin count are inferred, and the index column is *validated*
-    to be a clean tiling rather than trusted.  The sign convention is detected
-    from the sum rule unless forced.
-    """
-    raw = np.loadtxt(path)
-    if raw.ndim != 2 or raw.shape[1] < 2:
-        raise ValueError(f"expected >=2 columns [tau_index, G, (error)], got "
-                         f"shape {raw.shape} from {path}")
-    tau_idx = raw[:, 0].astype(int)
-    g = raw[:, 1].astype(np.float64)
-    n_full = int(tau_idx.max()) + 1
-    if g.size % n_full != 0:
-        raise ValueError(f"{path}: {g.size} rows is not a whole multiple of "
-                         f"the block length {n_full}")
-    n_bins = g.size // n_full
-    if not np.array_equal(tau_idx, np.tile(np.arange(n_full), n_bins)):
-        raise ValueError(f"{path}: tau_index is not a clean 0..{n_full - 1} "
-                         f"tiling across {n_bins} blocks")
-
-    mg = from_bins(g.reshape(n_bins, n_full), beta, sign_flip=sign_flip,
-                   includes_endpoints=True, label=os.path.basename(path),
-                   dtype=dtype)
-    mg.meta.update(source=path, format="long-text")
-    return mg
-
 
 # --------------------------------------------------------------------------- #
 # Coupling-resolved Holstein cube (for_george_ac.jld2 + george_DOS.jld2)

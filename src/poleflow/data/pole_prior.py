@@ -37,6 +37,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+from dataclasses import dataclass, field
 
 import torch
 
@@ -45,9 +46,8 @@ from ..physics.kernel import fermi_kernel
 from ..physics.poles import DISPERSIVE_SCALE, PoleSet
 from ..physics.positivity import certify
 from .noise import NoiseModel, sample_correlated_noise, whitener
-from .synthetic import TrainingBatch
 
-__all__ = ["PolePriorGenerator", "MixedGenerator"]
+__all__ = ["PolePriorGenerator", "TrainingBatch"]
 
 MOTIFS = ("lorentz", "smooth_band", "edged_band", "fano", "ladder")
 
@@ -65,8 +65,36 @@ def lines_on_nodes(energies: torch.Tensor, weights: torch.Tensor, beta: float,
     return A
 
 
+@dataclass
+class TrainingBatch:
+    """One simulated cell's worth of training data."""
+
+    G: torch.Tensor                  # (B, L) noisy realisation 1
+    G_alt: torch.Tensor              # (B, L) noisy realisation 2, same clean signal
+    G_clean: torch.Tensor            # (B, L)
+    sigma: torch.Tensor              # (B, L) per-slice standard deviation
+    inv_sqrt_R: torch.Tensor         # (L, L) whitener for the shared correlation
+    x: torch.Tensor                  # (L,) dimensionless times
+    beta: float
+    A_true: torch.Tensor             # (B, M) on the quadrature nodes
+    quad: SpectralQuadrature
+    family: list[str]
+    poles_true: tuple | None = None
+    meta: dict = field(default_factory=dict)
+
+    def to(self, device=None, dtype=None) -> "TrainingBatch":
+        def _c(t):
+            return t if t is None else t.to(device=device, dtype=dtype)
+        return TrainingBatch(
+            G=_c(self.G), G_alt=_c(self.G_alt), G_clean=_c(self.G_clean),
+            sigma=_c(self.sigma), inv_sqrt_R=_c(self.inv_sqrt_R), x=_c(self.x),
+            beta=self.beta, A_true=_c(self.A_true), quad=self.quad,
+            family=self.family, poles_true=self.poles_true, meta=self.meta,
+        )
+
+
 class PolePriorGenerator:
-    """Drop-in sibling of :class:`SyntheticGenerator` emitting pole labels.
+    """Training batches with exact pole labels.
 
     ``batch()`` returns a :class:`TrainingBatch` whose ``poles_true`` is a
     dict of dimensionless padded tensors ``eps/gamma/a/b (B, P_max)`` plus
@@ -155,7 +183,7 @@ class PolePriorGenerator:
                              f"{self.P_max}: labels would not fit the decoder")
         self._smooth_A: dict[tuple, torch.Tensor] = {}
         # Precomputed exact spectra of the bank truths on the quadrature nodes
-        # (written next to the bank by scripts/step3/build_physics_bank.py).
+        # (written next to the bank by scripts/train/build_physics_bank.py).
         # The exact lattice families cost up to seconds per truth on the real
         # axis at large beta; without this the first pass over the bank would
         # dominate training time.
@@ -180,7 +208,7 @@ class PolePriorGenerator:
                              "with a sum of at most 1")
         self.exact_families = exact_families
 
-    # -- rng plumbing (mirrors SyntheticGenerator) -------------------------- #
+    # -- rng plumbing ------------------------------------------------------ #
 
     def seed_scalars(self, seed: int) -> None:
         self._cpu_rng.manual_seed(int(seed))
@@ -469,61 +497,3 @@ class PolePriorGenerator:
             meta={"noise": model, "correlation": kind, "pole_labeled": True,
                   "n_smooth": len(smooth)},
         )
-
-
-class MixedGenerator:
-    """Interleave pole-labeled and family batches (coverage + labels).
-
-    Each ``batch()`` call flips a coin from its own scalar stream: pole-prior
-    batches carry exact labels and take the pole-space losses; family batches
-    keep the legacy spectral supervision.  ``fixed_scalars`` freezes all three
-    streams, so held-out evaluation stays bit-reproducible.
-    """
-
-    def __init__(self, pole_gen, family_gen, p_pole: float = 0.5,
-                 p_pole_final: float | None = None) -> None:
-        self.pole_gen = pole_gen
-        self.family_gen = family_gen
-        self.p_pole = float(p_pole)
-        # A linear curriculum: the coin bias moves from p_pole to
-        # p_pole_final as set_progress() advances.  Held-out evaluation must
-        # stay comparable across evals (and across arms), so under
-        # fixed_scalars the bias is pinned to 0.5 regardless of schedule.
-        self.p_pole_final = None if p_pole_final is None else float(p_pole_final)
-        self._progress = 0.0
-        self._eval_frozen = False
-        self._cpu_rng = torch.Generator()
-
-    def set_progress(self, t: float) -> None:
-        self._progress = min(max(float(t), 0.0), 1.0)
-
-    def _p_eff(self) -> float:
-        if self._eval_frozen:
-            return 0.5
-        if self.p_pole_final is None:
-            return self.p_pole
-        return self.p_pole + (self.p_pole_final - self.p_pole) * self._progress
-
-    def seed_scalars(self, seed: int) -> None:
-        self._cpu_rng.manual_seed(int(seed))
-        self.pole_gen.seed_scalars(seed + 1)
-        self.family_gen.seed_scalars(seed + 2)
-
-    @contextlib.contextmanager
-    def fixed_scalars(self, seed: int):
-        state = self._cpu_rng.get_state()
-        frozen = self._eval_frozen
-        self._cpu_rng.manual_seed(int(seed))
-        self._eval_frozen = True
-        with self.pole_gen.fixed_scalars(seed + 1), \
-                self.family_gen.fixed_scalars(seed + 2):
-            try:
-                yield self
-            finally:
-                self._cpu_rng.set_state(state)
-                self._eval_frozen = frozen
-
-    def batch(self, batch_size: int, rng: torch.Generator):
-        coin = float(torch.rand((), generator=self._cpu_rng))
-        gen = self.pole_gen if coin < self._p_eff() else self.family_gen
-        return gen.batch(batch_size, rng)

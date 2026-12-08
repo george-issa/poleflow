@@ -10,10 +10,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-import torch
 
-from poleflow.physics.poles import PoleSet
-from poleflow.physics.positivity import PositivityReport, certify, positivity_certificate
+from poleflow.physics.positivity import certify
 
 
 def scan_min(eps, gamma, a, b, lo=-60.0, hi=60.0, n=400_001):
@@ -123,25 +121,11 @@ def test_scale_covariance():
                                                          rel=1e-6)
 
 
-def test_batched_poleset_interface_and_pruning():
-    ps = PoleSet(
-        eps=torch.tensor([[-2.0, 2.0, 0.0], [-2.0, 2.0, 0.0]]),
-        gamma=torch.tensor([[1.0, 1.0, 1.0], [0.4, 0.4, 1.0]]),
-        a=torch.tensor([[0.5, 0.5, 1e-14], [0.5, 0.5, 1e-14]]),
-        b=torch.tensor([[0.0, 0.0, 0.0], [0.45, -0.45, 0.0]]),
-    )
-    reports = positivity_certificate(ps)
-    assert len(reports) == 2
-    assert reports[0].is_positive          # pure Lorentzians (third pole pruned)
-    assert not reports[1].is_positive      # sharp poles + strong dispersion
-    assert isinstance(str(reports[1]), str)
-
-
-def test_all_zero_poles_are_positive():
-    ps = PoleSet(eps=torch.zeros(1, 4), gamma=torch.ones(1, 4),
-                 a=torch.zeros(1, 4), b=torch.zeros(1, 4))
-    rep = positivity_certificate(ps)[0]
-    assert rep.is_positive and rep.negative_weight == 0.0
+def test_two_lorentzians_are_positive_and_sharp_dispersive_poles_are_not():
+    eps, a = np.array([-2.0, 2.0]), np.array([0.5, 0.5])
+    assert certify(eps, np.array([1.0, 1.0]), a, np.zeros(2)).is_positive
+    rep = certify(eps, np.array([0.4, 0.4]), a, np.array([0.45, -0.45]))
+    assert not rep.is_positive and isinstance(str(rep), str)
 
 
 def test_large_dimensionless_positions_are_conditioned():

@@ -6,8 +6,7 @@ import pytest
 import torch
 
 from poleflow.data.pole_prior import PolePriorGenerator
-from poleflow.losses import sinkhorn_pole_loss
-from poleflow.physics import PoleSet, certify
+from poleflow.physics import certify
 
 
 def gen(seed=3):
@@ -68,115 +67,6 @@ def test_fixed_scalars_freezes_the_stream():
     assert b1.beta == b2.beta
 
 
-def test_sinkhorn_zero_at_match_and_permutation_invariant():
-    lab = {"eps": torch.tensor([[-3.0, 1.0, 4.0, 0.0]]),
-           "gamma": torch.tensor([[0.5, 0.8, 0.6, 1.0]]),
-           "a": torch.tensor([[0.3, 0.5, 0.2, 0.0]]),
-           "b": torch.tensor([[0.05, -0.03, -0.02, 0.0]]),
-           "n_true": torch.tensor([3])}
-    exact = PoleSet(eps=lab["eps"][:, :3], gamma=lab["gamma"][:, :3],
-                    a=lab["a"][:, :3], b=lab["b"][:, :3])
-    loss0, _ = sinkhorn_pole_loss(exact, lab)
-    perm = PoleSet(eps=exact.eps[:, [2, 0, 1]], gamma=exact.gamma[:, [2, 0, 1]],
-                   a=exact.a[:, [2, 0, 1]], b=exact.b[:, [2, 0, 1]])
-    lossp, _ = sinkhorn_pole_loss(perm, lab)
-    assert float(loss0) < 0.02
-    assert float(lossp) == pytest.approx(float(loss0), abs=1e-5)
-    # moving a pole away raises the loss monotonically
-    prev = float(loss0)
-    for shift in (0.5, 1.0, 2.0):
-        moved = PoleSet(eps=exact.eps + torch.tensor([[shift, 0.0, 0.0]]),
-                        gamma=exact.gamma, a=exact.a, b=exact.b)
-        cur = float(sinkhorn_pole_loss(moved, lab)[0])
-        assert cur > prev
-        prev = cur
-
-
-def test_sinkhorn_suppresses_dust():
-    """A 16-pole comb fit to a 2-pole truth: the gradient on the surplus
-    weights must be positive (pushing them down)."""
-    lab = {"eps": torch.tensor([[-2.0, 2.0]]),
-           "gamma": torch.tensor([[0.6, 0.6]]),
-           "a": torch.tensor([[0.5, 0.5]]),
-           "b": torch.zeros(1, 2),
-           "n_true": torch.tensor([2])}
-    u = torch.zeros(1, 16, requires_grad=True)
-    eps = torch.linspace(-6, 6, 16).unsqueeze(0)
-    a = torch.softmax(u, dim=-1)
-    pred = PoleSet(eps=eps, gamma=torch.full((1, 16), 0.6),
-                   a=a, b=torch.zeros(1, 16))
-    loss, parts = sinkhorn_pole_loss(pred, lab)
-    loss.backward()
-    # gradient wrt logits: du for poles far from truth should be positive
-    far = (eps[0] - (-2.0)).abs().gt(1.0) & (eps[0] - 2.0).abs().gt(1.0)
-    near = ~far
-    assert u.grad[0][far].mean() > u.grad[0][near].mean()
-    assert "eff_gap" in parts
-
-
-def test_stack_coherence_penalizes_spread_stacks():
-    lab = {"eps": torch.tensor([[-2.0, 2.0]]),
-           "gamma": torch.tensor([[0.6, 0.6]]),
-           "a": torch.tensor([[0.5, 0.5]]),
-           "b": torch.zeros(1, 2), "n_true": torch.tensor([2])}
-    # tight stacks: 3 poles exactly on each target
-    tight = PoleSet(eps=torch.tensor([[-2.0]*3 + [2.0]*3]),
-                    gamma=torch.full((1, 6), 0.6),
-                    a=torch.full((1, 6), 1/6), b=torch.zeros(1, 6))
-    # spread stacks: same assignment, poles scattered around targets
-    spread = PoleSet(eps=torch.tensor([[-2.4, -2.0, -1.6, 1.6, 2.0, 2.4]]),
-                     gamma=torch.full((1, 6), 0.6),
-                     a=torch.full((1, 6), 1/6), b=torch.zeros(1, 6))
-    lt, _ = sinkhorn_pole_loss(tight, lab, lam_coh=1.0)
-    ls, _ = sinkhorn_pole_loss(spread, lab, lam_coh=1.0)
-    l0, _ = sinkhorn_pole_loss(spread, lab, lam_coh=0.0)
-    assert float(ls) > float(lt)
-    assert float(ls) > float(l0)          # the term adds positive pressure
-
-
-def test_mixed_generator_interleaves_and_freezes():
-    from poleflow.data.pole_prior import MixedGenerator, PolePriorGenerator
-    from poleflow.data.synthetic import SyntheticGenerator
-    mg = MixedGenerator(PolePriorGenerator(beta_range=(6.0, 10.0)),
-                        SyntheticGenerator(beta_range=(6.0, 10.0)))
-    mg.seed_scalars(4)
-    rng = torch.Generator().manual_seed(4)
-    kinds = [bool(mg.batch(4, rng).meta.get("pole_labeled")) for _ in range(12)]
-    assert any(kinds) and not all(kinds), kinds
-    rng1 = torch.Generator().manual_seed(9)
-    with mg.fixed_scalars(77):
-        b1 = mg.batch(4, rng1)
-    rng2 = torch.Generator().manual_seed(9)
-    with mg.fixed_scalars(77):
-        b2 = mg.batch(4, rng2)
-    assert torch.equal(b1.G, b2.G)
-
-
-def test_mixed_curriculum_schedule_and_frozen_eval():
-    from poleflow.data.pole_prior import MixedGenerator, PolePriorGenerator
-    from poleflow.data.synthetic import SyntheticGenerator
-    mg = MixedGenerator(PolePriorGenerator(beta_range=(6.0, 10.0)),
-                        SyntheticGenerator(beta_range=(6.0, 10.0)),
-                        p_pole=1.0, p_pole_final=0.0)
-    mg.seed_scalars(5)
-    rng = torch.Generator().manual_seed(5)
-    mg.set_progress(0.0)     # all coins land below p_eff = 1.0
-    assert all(mg.batch(2, rng).meta.get("pole_labeled") for _ in range(6))
-    mg.set_progress(1.0)     # p_eff = 0.0: no coin can select the pole stream
-    assert not any(mg.batch(2, rng).meta.get("pole_labeled") for _ in range(6))
-    # Under fixed_scalars the bias pins to 0.5 whatever the schedule says,
-    # so the held-out stream is identical across progress states and arms.
-    kinds = []
-    for prog in (0.0, 1.0):
-        mg.set_progress(prog)
-        r = torch.Generator().manual_seed(11)
-        with mg.fixed_scalars(42):
-            kinds.append([bool(mg.batch(2, r).meta.get("pole_labeled"))
-                          for _ in range(8)])
-    assert kinds[0] == kinds[1]
-    assert any(kinds[0]) and not all(kinds[0])
-
-
 def test_motif_restriction_lorentz_only():
     import pytest
     with pytest.raises(ValueError):
@@ -189,44 +79,6 @@ def test_motif_restriction_lorentz_only():
         # lorentz motifs emit one pole per feature: K <= 3, x2 if mirrored
         assert (lab["n_true"] <= 6).all()
         assert (lab["n_true"] >= 1).all()
-
-
-def test_width_metric_prices_high_frequency_displacement():
-    lab = {"eps": torch.tensor([[2.0, 16.0]]), "gamma": torch.tensor([[0.5, 0.5]]),
-           "a": torch.tensor([[0.5, 0.5]]), "b": torch.zeros(1, 2),
-           "n_true": torch.tensor([2])}
-    exact = PoleSet(eps=lab["eps"], gamma=lab["gamma"], a=lab["a"], b=lab["b"])
-    lo, _ = sinkhorn_pole_loss(exact, lab, metric="width")
-    assert float(lo) < 0.02
-    # shift the HIGH-frequency pole by half a width: the width metric must
-    # notice it about as strongly as the same shift at low frequency
-    hi = PoleSet(eps=torch.tensor([[2.0, 16.25]]), gamma=lab["gamma"],
-                 a=lab["a"], b=lab["b"])
-    low = PoleSet(eps=torch.tensor([[2.25, 16.0]]), gamma=lab["gamma"],
-                  a=lab["a"], b=lab["b"])
-    c_hi = float(sinkhorn_pole_loss(hi, lab, metric="width")[0])
-    c_lo = float(sinkhorn_pole_loss(low, lab, metric="width")[0])
-    assert c_hi > 0.02
-    assert 0.5 < c_hi / c_lo < 2.0
-    # while the asinh metric barely sees the high-frequency shift
-    a_hi = float(sinkhorn_pole_loss(hi, lab, metric="asinh")[0])
-    a_lo = float(sinkhorn_pole_loss(low, lab, metric="asinh")[0])
-    assert a_hi < 0.2 * a_lo
-
-
-def test_concentration_penalizes_mass_splitting():
-    lab = {"eps": torch.tensor([[0.0]]), "gamma": torch.tensor([[0.5]]),
-           "a": torch.tensor([[1.0]]), "b": torch.zeros(1, 1),
-           "n_true": torch.tensor([1])}
-    one = PoleSet(eps=torch.tensor([[0.0, 5.0]]), gamma=torch.tensor([[0.5, 0.5]]),
-                  a=torch.tensor([[1.0 - 1e-6, 1e-6]]), b=torch.zeros(1, 2))
-    split = PoleSet(eps=torch.tensor([[0.0, 0.0]]), gamma=torch.tensor([[0.5, 0.5]]),
-                    a=torch.tensor([[0.5, 0.5]]), b=torch.zeros(1, 2))
-    l_one = float(sinkhorn_pole_loss(one, lab, lam_conc=1.0)[0])
-    l_split = float(sinkhorn_pole_loss(split, lab, lam_conc=1.0)[0])
-    l_split0 = float(sinkhorn_pole_loss(split, lab, lam_conc=0.0)[0])
-    assert l_split > l_one            # splitting now costs something
-    assert l_split > l_split0 + 0.2   # and the cost comes from the new term
 
 
 def test_dispersive_prior_exercises_the_widened_channel():

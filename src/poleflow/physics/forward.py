@@ -78,7 +78,6 @@ from .poles import PoleSet, spectral_from_poles
 __all__ = [
     "SpectralQuadrature",
     "PoleGreens",
-    "gaussian_mixture_spectrum",
     "greens_matsubara",
     "matsubara_from_tau",
 ]
@@ -391,32 +390,6 @@ class PoleGreens(nn.Module):
             for k, b in enumerate(sel.tolist()):
                 out[b] = G[k]
         return [o for o in out if o is not None]
-
-
-def gaussian_mixture_spectrum(
-    weights: torch.Tensor,
-    mu: torch.Tensor,
-    sigma: torch.Tensor,
-    nu: torch.Tensor,
-) -> torch.Tensor:
-    r"""Gaussian-mixture spectral function sampled at ``nu``.
-
-    .. math::
-        \tilde A(\nu) = \sum_c \frac{w_c}{\sqrt{2\pi}\,\sigma_c}\,
-                        \exp\!\big[-(\nu-\mu_c)^2/2\sigma_c^2\big] .
-
-    Evaluated on :class:`SpectralQuadrature` nodes this is integrated to
-    spectral accuracy as long as :math:`\sigma_c \gtrsim h`: the Poisson-summation
-    error of the core panel is :math:`2e^{-2\pi^2\sigma^2/h^2}`, which is at
-    machine precision already for :math:`\sigma = h`.  Gaussians have no
-    algebraic tail, so the reciprocal panels contribute essentially nothing.
-
-    All arguments are dimensionless (:math:`\nu = \beta\omega`); ``weights``,
-    ``mu``, ``sigma`` are ``(B, C)`` and ``nu`` is ``(M,)``.
-    """
-    z = (nu.reshape(1, 1, -1) - mu.unsqueeze(-1)) / sigma.unsqueeze(-1)
-    norm = weights / (sigma * math.sqrt(2.0 * math.pi))
-    return (norm.unsqueeze(-1) * torch.exp(-0.5 * z * z)).sum(dim=1)
 
 
 def greens_matsubara(poles: PoleSet, n: torch.Tensor) -> torch.Tensor:

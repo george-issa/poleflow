@@ -67,10 +67,8 @@ import torch
 
 __all__ = [
     "fermi_kernel",
-    "matsubara_nu",
     "MATSUBARA_NU0",
     "to_dimensionless",
-    "from_dimensionless",
 ]
 
 #: First fermionic Matsubara frequency in dimensionless units, ``beta * (pi/beta)``.
@@ -105,31 +103,9 @@ def fermi_kernel(x: torch.Tensor, nu: torch.Tensor) -> torch.Tensor:
     return torch.exp(-torch.logaddexp(a, b))
 
 
-def matsubara_nu(n: torch.Tensor | int) -> torch.Tensor:
-    r"""Dimensionless fermionic Matsubara frequencies :math:`\nu_n = (2n+1)\pi`.
-
-    These are :math:`\beta\omega_n` for :math:`\omega_n = (2n+1)\pi/\beta`, and
-    are the poles of :func:`fermi_kernel` in the complex ``nu`` plane (at
-    :math:`\nu = \pm i(2n+1)\pi`).  A pole of the spectral representation with
-    dimensionless width :math:`\tilde\gamma \ll \pi` lies far inside the first
-    Matsubara spacing and is therefore not resolvable from the data.
-    """
-    if not torch.is_tensor(n):
-        n = torch.as_tensor(n)
-    return (2.0 * n + 1.0) * math.pi
-
-
 def to_dimensionless(
     tau: torch.Tensor,
     beta: float | torch.Tensor,
 ) -> torch.Tensor:
     """Map an imaginary-time grid to ``x = tau / beta``."""
     return tau / beta
-
-
-def from_dimensionless(
-    nu: torch.Tensor,
-    beta: float | torch.Tensor,
-) -> torch.Tensor:
-    """Map a dimensionless frequency (or pole coordinate) back to ``omega = nu / beta``."""
-    return nu / beta

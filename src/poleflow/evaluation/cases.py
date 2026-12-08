@@ -21,7 +21,7 @@ Conventions (identical to the judges):
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
 
@@ -35,7 +35,7 @@ from ..physics.poles import PoleSet
 
 __all__ = [
     "BETA", "NTAU", "XI", "LEGACY_SEED", "CASES", "Case", "Truth", "Instance",
-    "realize", "draw", "seeds_for", "holstein_cell", "HOLSTEIN_FIXTURE",
+    "realize", "draw", "holstein_cell", "HOLSTEIN_FIXTURE",
     "hubbard_dimer_cell", "DIMER_FIXTURE",
 ]
 
@@ -213,14 +213,9 @@ def draw(truth: Truth, noise: float, seed: int) -> Instance:
                     sigma.reshape(1, -1), R, isr)
 
 
-def seeds_for(n_seeds: int) -> list[int]:
-    """The suite's noise seeds: the banked seed first, then consecutive pairs."""
-    return [LEGACY_SEED + k for k in range(n_seeds)]
-
-
 # ------------------------------------------------------- real-data cell --- #
 #: The Holstein judge cell (beta 8, Omega 1, n 1, lambda 0.325) extracted from
-#: the gIssa cube by scripts/eval/build_holstein_fixture.py.  The sha256 pins
+#: the gIssa cube by scripts/dqmc/build_holstein_fixture.py.  The sha256 pins
 #: the bins, so a rebuilt or edited fixture cannot silently change the judge.
 HOLSTEIN_FIXTURE = {
     "file": "holstein_b8_w1_n1_l0325.npz",

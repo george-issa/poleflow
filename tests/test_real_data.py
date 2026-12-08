@@ -7,18 +7,14 @@ silent mistakes live.
 """
 
 import math
-import os
 
 import numpy as np
 import pytest
 import torch
 
-from poleflow.data import MeasuredGreens, from_bins, read_holstein_cube
-from poleflow.paths import data_path
+from poleflow.data import MeasuredGreens, from_bins
 from poleflow.physics import PoleGreens, PoleSet, SpectralQuadrature
 
-CUBE = str(data_path("datasets", "real", "george_325.jld2"))
-have_cube = os.path.exists(CUBE)
 
 
 def synthetic_bins(n_bins=400, n_tau=41, beta=10.0, seed=0, sign=+1.0):
@@ -237,28 +233,6 @@ def test_bad_shapes_are_rejected():
         MeasuredGreens(bins=torch.zeros(1, 5), tau=torch.zeros(5), beta=1.0)
 
 
-@pytest.mark.skipif(not have_cube, reason="site-Holstein cube not present")
-@pytest.mark.parametrize("n_idx,expected_n", [(19, 1.00), (3, 0.20), (9, 0.50)])
-def test_holstein_cube_conventions(n_idx, expected_n):
-    """G(0) = 1 - n/2 and the sum rule, read straight off the file."""
-    mg = read_holstein_cube(CUBE, n_idx=n_idx, omega_idx=1, beta_idx=5)
-    assert mg.check_sum_rule()["ok"], mg.summary()
-    assert abs(float(mg.mean[0]) - (1.0 - expected_n / 2)) < 5e-3
-    assert mg.includes_endpoints
-    assert mg.n_tau == int(round(mg.beta / 0.1)) + 1
-
-
-@pytest.mark.skipif(not have_cube, reason="site-Holstein cube not present")
-def test_holstein_cube_attaches_a_reference_spectrum():
-    mg = read_holstein_cube(CUBE, n_idx=19, omega_idx=1, beta_idx=5)
-    assert mg.reference is not None
-    ws, A = mg.reference
-    assert ws.numel() == A.numel()
-    assert float(A.min()) > -1e-6, "reference DOS should be non-negative"
-    norm = float(torch.trapezoid(A.double(), ws.double()))
-    assert abs(norm - 1.0) < 0.05, f"reference DOS norm = {norm}"
-
-
 def test_sign_convention_is_detected_by_default():
     """Neither convention is 'the' convention; the sum rule settles it."""
     bins, tau, beta = synthetic_bins()
@@ -295,18 +269,13 @@ def test_ph_symmetric_pinned_slices_do_not_poison_chi2():
     assert cov["inv_sqrt_R"].shape == (sl.numel(), sl.numel())
     assert cov["n_independent"] == sl.numel()
 
-    from poleflow.losses import chi2, negativity_stencil_weights
     G_pred = mg.mean.unsqueeze(0) + 1e-4      # imperfect but sane fit
-    c = float(chi2(G_pred, mg.mean.unsqueeze(0), mg.sigma_mean.unsqueeze(0),
-                   inv_sqrt_R=cov["inv_sqrt_R"], slices=cov["slices"]))
+    r = ((G_pred - mg.mean) / mg.sigma_mean)[:, cov["slices"]] @ cov["inv_sqrt_R"].T
+    c = float(r.pow(2).mean())
     assert c < 1e6, f"chi2 blew up on pinned data: {c}"
 
     dev = mg.pinned_deviation(G_pred)
     assert dev == pytest.approx(1e-4, rel=1e-6)
-
-    w = negativity_stencil_weights(mg.sigma.pow(2))
-    assert float(w["inv_var0"][0]) == 0.0 and float(w["inv_var0"][-1]) == 0.0
-    assert float(w["inv_var0"][mg.n_tau // 2]) > 0.0
 
     # encoder-facing sigma is floored, raw sigma untouched
     assert float(mg.sigma_encoder[0]) >= 1e-6 * float(mg.sigma.max())
@@ -335,22 +304,3 @@ def test_structured_shrinkage_beats_lw_on_exp_correlated_bins():
     t_st = chi2_target(R_st, R_sample)
     assert abs(t_st - 1.0) < abs(t_lw - 1.0), (t_st, t_lw)
     assert 0.6 < t_st < 1.4, t_st
-
-
-def test_autocorrelation_report_on_ar1_bins():
-    """AR(1) bins with known correlation time: g must come back right, and
-    independent bins must come back g ~ 1."""
-    import math, torch
-    from poleflow.data.real import autocorrelation_report
-    torch.manual_seed(0)
-    N, L, phi = 2000, 12, 0.7          # tau_int = (1+phi)/(2(1-phi)) ~ 2.83, g ~ 5.67
-    base = torch.zeros(N)
-    e = torch.randn(N)
-    for i in range(1, N):
-        base[i] = phi * base[i - 1] + e[i]
-    bins = base.unsqueeze(1) + 0.3 * torch.randn(N, L)
-    rep = autocorrelation_report(bins)
-    g_true = (1 + phi) / (1 - phi)
-    assert 0.5 * g_true < rep["g"] < 1.7 * g_true, rep["g"]
-    rep0 = autocorrelation_report(torch.randn(N, L))
-    assert rep0["g"] < 1.4, rep0["g"]

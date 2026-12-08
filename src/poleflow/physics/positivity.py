@@ -41,11 +41,9 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-import torch
 
-from .poles import PoleSet
 
-__all__ = ["PositivityReport", "positivity_certificate", "certify"]
+__all__ = ["PositivityReport", "certify"]
 
 #: Relative magnitude below which a leading polynomial coefficient is treated
 #: as the exact zero that the sum rules make it.
@@ -219,32 +217,3 @@ def certify(
 
     return PositivityReport(False, min_A, argmin, neg_weight,
                             int(real_w.size), atol)
-
-
-def positivity_certificate(
-    poles: PoleSet,
-    atol: float = 1e-10,
-) -> list[PositivityReport]:
-    """Certify every pole set in a batched :class:`PoleSet`.
-
-    Weightless poles are pruned first: the decoder's ``softmax`` keeps unused
-    weights at ~1e-8 rather than 0, and a pole carrying no weight cannot change
-    the verdict but doubles the polynomial degree for nothing.
-    """
-    eps = poles.eps.detach().double().cpu().numpy()
-    gamma = poles.gamma.detach().double().cpu().numpy()
-    a = poles.a.detach().double().cpu().numpy()
-    b = poles.b.detach().double().cpu().numpy()
-    if eps.ndim == 1:
-        eps, gamma, a, b = (v[None] for v in (eps, gamma, a, b))
-
-    out = []
-    for i in range(eps.shape[0]):
-        total = a[i].sum()
-        keep = (a[i] > 1e-12 * max(total, 1e-300)) | (np.abs(b[i]) > 1e-15)
-        if not keep.any():
-            out.append(PositivityReport(True, 0.0, None, 0.0, 0, atol))
-            continue
-        out.append(certify(eps[i][keep], gamma[i][keep], a[i][keep], b[i][keep],
-                           atol=atol))
-    return out

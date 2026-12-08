@@ -43,13 +43,10 @@ import torch
 from .noise import chi2_target, ledoit_wolf_correlation, whitener
 
 __all__ = [
-    "autocorrelation_report",
     "bin_statistics",
     "MeasuredGreens",
     "from_bins",
     "read_text_bins",
-    "read_holstein_cube",
-    "holstein_cube_axes",
 ]
 
 
@@ -528,64 +525,6 @@ def read_text_bins(path: str, beta: float, sign_flip: bool | None = None,
 # --------------------------------------------------------------------------- #
 
 #: Parameter axes of the packed site-Holstein cube.
-HOLSTEIN_DTAU = 0.1
-HOLSTEIN_N = [round(0.05 * i, 10) for i in range(1, 21)]
-HOLSTEIN_OMEGA = [0.5, 1.0, 1.5, 2.0]
-HOLSTEIN_BETA = [float(b) for b in range(5, 21)]
-
-
-def holstein_cube_axes() -> dict:
-    """The cube's parameter grids, for building sweeps."""
-    return {"n": list(HOLSTEIN_N), "omega": list(HOLSTEIN_OMEGA),
-            "beta": list(HOLSTEIN_BETA), "dtau": HOLSTEIN_DTAU}
-
-
-def read_holstein_cube(
-    path: str,
-    n_idx: int,
-    omega_idx: int,
-    beta_idx: int,
-    with_reference: bool = True,
-    dtype: torch.dtype = torch.float32,
-) -> MeasuredGreens:
-    r"""One cell of the packed site-Holstein cube.
-
-    JLD2 is column-major, so ``h5py`` sees every axis reversed relative to
-    Julia's view; the transpose on read restores the physical order
-    ``(n, Omega, beta, tau, bin)``.
-
-    The stored :math:`\tau` axis is zero-padded beyond :math:`10\beta + 1`
-    points, so the padding is sliced off.  Unlike some earlier tooling this
-    keeps :math:`\tau = \beta`: that endpoint is what makes the spectral norm
-    readable and the estimator exactly 1-homogeneous.  It is excluded from the
-    covariance instead, via :attr:`MeasuredGreens.n_independent`.
-
-    ``with_reference`` attaches the shipped SmoQyDEAC continuation when the file
-    has one -- as a *reference*, not ground truth.
-    """
-    import h5py
-
-    beta = HOLSTEIN_BETA[beta_idx]
-    n_valid = int(round(beta / HOLSTEIN_DTAU)) + 1        # endpoint-inclusive
-
-    with h5py.File(path, "r") as f:
-        G_r = f["G_r"][()].transpose()                    # (n, Om, beta, tau, bin)
-        raw = np.array(G_r[n_idx, omega_idx, beta_idx, :n_valid, :])
-        ref = None
-        if with_reference and "dos" in f and "ws" in f:
-            dos = f["dos"][()].transpose()
-            ws = f["ws"][()]
-            A = np.array(dos[n_idx, omega_idx, beta_idx])
-            if np.any(A != 0.0):
-                ref = (np.asarray(ws), A)
-
-    label = (f"holstein n={HOLSTEIN_N[n_idx]:.2f} "
-             f"Omega={HOLSTEIN_OMEGA[omega_idx]:.1f} beta={beta:g}")
-    mg = from_bins(raw.T.copy(), beta, label=label, includes_endpoints=True,
-                   reference=ref, dtype=dtype)
-    mg.meta.update(n=HOLSTEIN_N[n_idx], omega=HOLSTEIN_OMEGA[omega_idx],
-                   beta=beta, dtau=HOLSTEIN_DTAU, source=path)
-    return mg
 
 
 #: Share of the bins of a time slice that may hold one and the same value before the slice counts
@@ -633,49 +572,3 @@ def bin_statistics(bins: torch.Tensor) -> dict:
             "heavy_share": float((kurt > HEAVY_KURTOSIS).double().mean()),
             "kurtosis_median": float(kurt.median()),
             "largest_bin_share": float(((d * d).amax(0) / (d * d).sum(0)).max())}
-
-
-def autocorrelation_report(bins: torch.Tensor, max_block: int = 64) -> dict:
-    r"""Bin-autocorrelation diagnostics: blocking curve + Sokal :math:`\tau_{int}`.
-
-    Requires bins in their original Monte-Carlo order.  Returns the blocking
-    curve (error-of-mean inflation vs block size), the integrated
-    autocorrelation time of the bins' leading principal component (Sokal
-    self-consistent window, :math:`W \ge 5\tau_{int}`), the statistical
-    inefficiency ``g`` from each method, and ``n_eff = N / g``.  The two
-    estimates must roughly agree; quote the larger (conservative) one.
-    """
-    X = bins.detach().cpu().to(torch.float64)
-    N, L = X.shape
-    Xc = X - X.mean(0, keepdim=True)
-    # leading principal component: the slowest collective mode of the bins
-    _, _, Vt = torch.linalg.svd(Xc, full_matrices=False)
-    pc = Xc @ Vt[0]
-    pc = pc / pc.std().clamp_min(1e-300)
-
-    # blocking curve on the PC (per-slice curves average to the same story)
-    var1 = float(pc.var(unbiased=True)) / N
-    curve = {}
-    b = 1
-    while b <= max_block and N // b >= 8:
-        m = pc[: (N // b) * b].reshape(N // b, b).mean(1)
-        curve[b] = (float(m.var(unbiased=True)) / (N // b)) / var1
-        b *= 2
-    g_block = max(curve.values())
-
-    # Sokal: integrate rho(k) with the self-consistent window
-    rho = []
-    for k in range(1, N // 4):
-        r = float((pc[:-k] * pc[k:]).mean())
-        rho.append(r)
-    tau = 0.5
-    for k, r in enumerate(rho, start=1):
-        tau += r
-        if k >= 5.0 * tau:
-            break
-    g_sokal = max(2.0 * tau, 1.0)
-
-    g = max(g_block, g_sokal)
-    return {"blocking_curve": curve, "g_blocking": g_block,
-            "tau_int": tau, "g_sokal": g_sokal, "g": g,
-            "n_eff": N / g}

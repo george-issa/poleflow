@@ -26,7 +26,6 @@ import numpy as np
 import torch
 
 from ..data.real import MeasuredGreens
-from ..physics.forward import SpectralQuadrature
 from ..physics.kernel import fermi_kernel
 
 __all__ = ["ContinuationResult", "backtransform", "reconstruction_chi2"]
@@ -164,10 +163,6 @@ class ContinuationResult:
         self.chi2 = reconstruction_chi2(self.G_recon, mg, min_eigenvalue, against)
         self.chi2_target = mg.covariance(min_eigenvalue)["chi2_target"]
         return self
-
-    def on_grid(self, omega: np.ndarray) -> np.ndarray:
-        """Linear interpolation onto a common grid, for pairwise comparison."""
-        return np.interp(np.asarray(omega), self.omega, self.A, left=0.0, right=0.0)
 
     def summary(self) -> str:
         return (f"{self.method:10s} norm={self.norm:7.4f}  min(A)={self.min_A:+.2e}  "

@@ -45,11 +45,9 @@ where = ["src"]
 version = { attr = "poleflow.__version__" }
 
 [tool.setuptools.package-data]
-# The maximum-entropy comparator is vendored (ana_cont is not on PyPI) and the
-# SmoQyDEAC comparator is driven by a Julia script; both must ship with the
-# package or the benchmark harness silently loses a baseline after `pip install`.
+# The maximum-entropy comparator is vendored (ana_cont is not on PyPI) and must
+# ship with the package.
 "poleflow._vendor.ana_cont" = ["LICENSE", "VENDORED.md"]
-"poleflow.benchmark" = ["*.jl"]
 # the two small DQMC data files the tests and the examples read
 "poleflow.evaluation" = ["fixtures/*.npz"]
 
