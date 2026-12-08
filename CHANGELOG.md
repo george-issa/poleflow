@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- The trained model has the name of the package, poleflow. A packed
+  checkpoint carries this name and the name it was trained under, and
+  `poleflow info` prints both. The checkpoint is not published yet.
 - The sum rule G(0) + G(β) = 1 is allowed four standard errors of the sum
   over the bins where that is more than 0.005. Data with independent noise at
   the two ends were refused before.

@@ -15,7 +15,7 @@ See :mod:`poleflow.physics` for the forward map and the constraint algebra, and
 ``docs/DESIGN.md`` for the design and the literature.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from . import physics  # noqa: F401
 from .diagnostics import AnsatzFloor, ansatz_chi2_floor, tail_weight_bound  # noqa: E402
