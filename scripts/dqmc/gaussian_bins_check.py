@@ -27,7 +27,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from bin_count_judge import WG, load, score, subset
+from bin_count_judge import WG, load, score
 
 COUNTS = (100, 200)
 REAL, GAUSS, INK = "#eb6834", "#2a78d6", "#0b0b0b"

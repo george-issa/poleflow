@@ -7,7 +7,7 @@
     python scripts/acflow/exact_spectra.py score OUT DATA MODEL_RUN ACFLOW_RUN
 
 `export` writes G(tau) of the 20 lattice spectra and 24 line spectra of the judges
-(`scripts/eval/exact_models_judge.py`, `scripts/step3/floor_option_judge.py`) with white
+(`scripts/judges/exact_truths.py`, `scripts/judges/floor_option_judge.py`) with white
 noise of standard deviation NOISE, which is also the error bar, in the layout `solve.jl`
 reads.  `model` runs the report on the same files.  `score` gives every method W1 (the area
 between its cumulative weight and the exact one, both as shares of the weight between -30
@@ -21,8 +21,7 @@ import warnings
 from pathlib import Path
 
 sys.path.insert(0, "src")
-sys.path.insert(0, "scripts/eval")
-sys.path.insert(0, "scripts/step3")
+sys.path.insert(0, "scripts/judges")
 warnings.filterwarnings("ignore")
 
 import numpy as np
@@ -36,13 +35,13 @@ gm = lambda v: float(np.exp(np.mean(np.log(np.maximum(v, 1e-12)))))
 
 
 def truths(beta):
-    import exact_models_judge as J
+    import exact_truths as J
     import floor_option_judge as F
     return J, J.make_truths(beta) + F.extra_discrete(beta, 2)
 
 
 def exact_weights(item, reso, windows):
-    """Exact weights in resolution-matched windows (as `scripts/step3/resolved_judge.py`): the
+    """Exact weights in resolution-matched windows (as `scripts/judges/resolved_judge.py`): the
     lines of a line spectrum, or the spectrum on the nodes that made the data, tails included."""
     if item["kind"] == "discrete":
         sp = item["spectrum"]

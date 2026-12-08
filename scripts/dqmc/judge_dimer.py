@@ -6,11 +6,11 @@ the exact spectrum by exact diagonalisation, and
 
   1. compares the measured G(tau) with the exact one in units of the error bar
      (statistical noise vs the Trotter discretisation error of DQMC), and
-  2. continues the measured data three ways -- refined flow posterior, VAE
-     latent MAP, MaxEnt -- scoring each against the exact cumulative weight.
+  2. continues the measured data two ways -- the report of the flow model and
+     MaxEnt -- scoring each against the exact cumulative weight.
 
     python scripts/dqmc/judge_dimer.py out/dqmc/hubbard_dimer_U4.00_b8.00_dt0.050-1 4.0 \
-        out/flow/F_60k.pt out/step2/data_arm/D24_60k.pt out/dqmc [floor_factor] [discrete]
+        poleflow.pt out/dqmc [floor_factor] [discrete]
 
 `floor_factor` (a number or `auto`) is handed to `continue_posterior`; without
 it the report's default applies (`auto` since 2026-11-25; the runs banked
@@ -41,22 +41,19 @@ import torch
 
 WG = np.linspace(-15.0, 15.0, 60001)
 DW = WG[1] - WG[0]
-FLOW, VAE, ME, INK = "#2a78d6", "#eb6834", "#7d7c78", "#0b0b0b"
+FLOW, ME, INK = "#2a78d6", "#7d7c78", "#0b0b0b"
 
 
 def main():
-    from poleflow import load_model
     from poleflow.benchmark import run_maxent
     from poleflow.data.exact_models import hubbard_cluster
     from poleflow.data.readers import read_smoqy_dir
     from poleflow.models.flow import load_flow
-    from poleflow.physics.poles import PoleSet
     from poleflow.posterior import box_half_width, continue_posterior
-    from poleflow.refine import RefineConfig, refine_latent
 
     sim, U = sys.argv[1], float(sys.argv[2])
-    flow, vae, out = load_flow(sys.argv[3]).eval(), load_model(sys.argv[4]), Path(sys.argv[5])
-    extra = sys.argv[6:]
+    flow, out = load_flow(sys.argv[3]).eval(), Path(sys.argv[4])
+    extra = sys.argv[5:]
     ff = {"discrete": True} if "discrete" in extra else {}
     for a in extra:
         if a != "discrete":
@@ -99,17 +96,12 @@ def main():
                              x_fit=mg.x[sl], G_fit=mg.mean[sl],
                              sigma_fit=cov["sigma"] / math.sqrt(N), omega=WG, **ff)
     print(rep.summary())
-    rr = refine_latent(vae, mg, RefineConfig(cov_method="structured", min_eigenvalue=1e-10, solver="lm"))
-    pv = rr.poles
-    nu = torch.tensor(WG, dtype=torch.float64)
-    A_vae = PoleSet(*(getattr(pv, k).double() for k in ("eps", "gamma", "a", "b"))).spectral(nu)[0].numpy()
     me = run_maxent(mg, min_eigenvalue=1e-10)
     A_me = np.interp(WG, me.omega, me.A, left=0.0, right=0.0)
 
     cdf_t = exact.cdf(WG)
     cdf = lambda a: np.cumsum(a) * DW
     w1 = {"flow": float(np.abs(cdf(rep.band["mean"]) - cdf_t).sum() * DW),
-          "vae": float(np.abs(cdf(A_vae) - cdf_t).sum() * DW),
           "maxent": float(np.abs(cdf(A_me) - cdf_t).sum() * DW)}
     big = exact.weights > 1e-3
     # the exact weight of every window against what the report states for it
@@ -149,13 +141,12 @@ def main():
            "z_rms": float(np.sqrt((zsc[1:-1] ** 2).mean())),
            "dG_max": float(np.abs(mean - G_exact).max()), "chi2_exact_over_target": chi_exact,
            "exact_lines": {"energies": exact.energies[big].tolist(), "weights": exact.weights[big].tolist()},
-           "w1": w1, "vae_chi2_over_target": float(rr.chi2_ratio),
+           "w1": w1,
            "flow": {"accepted": rep.n_accepted, "of": rep.n_samples,
                     "chi2_over_target_median": float(np.median(rep.chi2) / rep.chi2_target),
                     "warnings": rep.warnings, "windows": wins, "window_hits": hits,
                     "resolved_windows": soft, **rep.diagnostics}}
-    print("W1 to the exact answer:", {k: round(v, 4) for k, v in w1.items()},
-          "| VAE chi2/target", round(rr.chi2_ratio, 2))
+    print("W1 to the exact answer:", {k: round(v, 4) for k, v in w1.items()})
     with open(out / f"{tag}_judge.json", "w") as fh:
         json.dump(res, fh, indent=1)
 
@@ -175,9 +166,8 @@ def main():
     a1.fill_between(WG[m][st], cv["q05"][m][st], cv["q95"][m][st], color=FLOW, alpha=0.25, lw=0,
                     label="flow posterior, 90% band")
     a1.plot(WG[m][st], cv["mean"][m][st], color=FLOW, lw=1.3, label="flow posterior, mean of the samples")
-    a1.plot(WG[m][st], A_vae[m][st], color=VAE, lw=1.0, label="VAE latent MAP")
     a1.plot(WG[m][st], A_me[m][st], color=ME, lw=1.0, label="MaxEnt")
-    top = 1.25 * float(max(min(cv["q95"][m].max(), 4.0 * cv["mean"][m].max()), A_vae[m].max(), A_me[m].max()))
+    top = 1.25 * float(max(min(cv["q95"][m].max(), 4.0 * cv["mean"][m].max()), A_me[m].max()))
     scale = 0.92 * top / exact.weights.max()               # one scale for the exact lines and the model's
     lc, lw_ = rep.line_cells(400, 8.0)                      # zero-width lines of the posterior, if any
     on = lw_ > 1e-3
@@ -188,12 +178,11 @@ def main():
               lw=1.5, label="exact lines (height = weight)")
     a1.set_ylim(-0.03 * top, top)
     a1.set_xlabel(r"$\omega$")
-    a1.set_title(f"spectra;  W$_1$ to the exact answer: flow {w1['flow']:.3f}, VAE {w1['vae']:.3f}, "
+    a1.set_title(f"spectra;  W$_1$ to the exact answer: flow {w1['flow']:.3f}, "
                  f"MaxEnt {w1['maxent']:.3f}", fontsize=9.5)
     a1.legend(fontsize=7.5, frameon=False)
     a2.step(WG[m], cdf_t[m], where="post", color=INK, lw=1.6, label="exact")
     a2.plot(WG[m][st], cdf(rep.band["mean"])[m][st], color=FLOW, lw=1.3, label="flow posterior mean")
-    a2.plot(WG[m][st], cdf(A_vae)[m][st], color=VAE, lw=1.0, label="VAE")
     a2.plot(WG[m][st], cdf(A_me)[m][st], color=ME, lw=1.0, label="MaxEnt")
     a2.set_xlabel(r"$\omega$")
     a2.set_title("cumulative spectral weight", fontsize=9.5)
