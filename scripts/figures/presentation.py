@@ -156,6 +156,7 @@ def holstein(run, out, lams=H_LAMS, betas=H_BETAS, omega=H_OMEGA):
                matplotlib.lines.Line2D([], [], **{k: v for k, v in STYLE["maxent"].items() if k != "zorder"})]
     fig.legend(handles, ["poleflow, mean", "poleflow, 90% band", "SmoQyDEAC", "MaxEnt"], loc="upper center", ncol=4,
                bbox_to_anchor=(0.5, 1.0), handlelength=2.6, columnspacing=1.8)
+    fig.text(0.955, 0.969, rf"$\Omega = {omega:g}$", ha="right", va="center", fontsize=8.5)
     fig.subplots_adjust(left=0.075, right=0.955, bottom=0.09, top=0.90, wspace=0.10, hspace=0.14)
     save(fig, out, "holstein_spectra")
 
