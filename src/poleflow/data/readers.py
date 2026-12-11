@@ -78,11 +78,11 @@ def read_model_params(sim_dir: str) -> dict:
     return params
 
 
-def _read_smoqy_v1_bins(sim_dir: str, r1: int, r2: int) -> np.ndarray:
+def _read_smoqy_v1_bins(sim_dir: str, r1: int, r2: int, space: str = "position") -> np.ndarray:
     """v1 layout: one JLD2 file per bin, correlations behind an object ref."""
     import h5py
 
-    bin_dir = os.path.join(sim_dir, "time-displaced", "greens", "position")
+    bin_dir = os.path.join(sim_dir, "time-displaced", "greens", space)
     files = [f for f in os.listdir(bin_dir)
              if re.match(r"bin-\d+_pID-\d+\.jld2", f)]
     if not files:
@@ -100,7 +100,8 @@ def _read_smoqy_v1_bins(sim_dir: str, r1: int, r2: int) -> np.ndarray:
     return np.stack(rows, axis=0)                       # (N_bins, L_tau+1)
 
 
-def _read_smoqy_v2_bins(sim_dir: str, r1: int, r2: int, pair: int = 0) -> np.ndarray:
+def _read_smoqy_v2_bins(sim_dir: str, r1: int, r2: int, pair: int = 0,
+                        space: str = "position") -> np.ndarray:
     """v2.x layout: bins/bins_pID-*.h5, axes reversed from the Julia shape
     (N_bins, Lx, Ly, L_tau+1, N_pairs) -> (N_pairs, L_tau+1, Ly, Lx, N_bins).
     One-dimensional lattices carry a single spatial axis (``r1``)."""
@@ -116,13 +117,13 @@ def _read_smoqy_v2_bins(sim_dir: str, r1: int, r2: int, pair: int = 0) -> np.nda
     blocks = []
     for name in files:
         with h5py.File(os.path.join(bin_dir, name), "r") as f:
-            data = f["CORRELATIONS/STANDARD/TIME-DISPLACED/greens/POSITION"]
+            data = f["CORRELATIONS/STANDARD/TIME-DISPLACED/greens/" + space.upper()]
             if data.ndim == 5:
                 blocks.append(data[pair, :, r2, r1, :].real.T)  # (N_bins, L_tau+1)
             elif data.ndim == 4:                                # 1D lattice
                 blocks.append(data[pair, :, r1, :].real.T)
             else:
-                raise ValueError(f"{name}: expected a 4- or 5-axis POSITION dataset, "
+                raise ValueError(f"{name}: expected a 4- or 5-axis {space.upper()} dataset, "
                                  f"got shape {data.shape}")
     return np.concatenate(blocks, axis=0)
 
@@ -133,6 +134,7 @@ def read_smoqy_dir(
     r2: int = 0,
     dtype: torch.dtype = torch.float64,
     pair: int | tuple[int, ...] = 0,
+    momentum: int | tuple[int, int] | None = None,
 ) -> MeasuredGreens:
     r"""Read the local (or ``(r1, r2)``-displaced) :math:`G(\tau)` bins from a
     SmoQyDQMC simulation directory, either storage layout.
@@ -140,18 +142,28 @@ def read_smoqy_dir(
     ``pair`` selects which measured orbital pair to read (v2.x); a tuple
     averages symmetry-equivalent pairs bin by bin.
 
+    ``momentum`` reads :math:`G(k, \tau)` instead, as SmoQyDQMC wrote it:
+    ``(n1, n2)`` is :math:`k = 2\pi (n_1 / L_1, n_2 / L_2)` (one integer on a
+    chain).  The real part of every bin is kept, which is the average of
+    :math:`k` and :math:`-k`; the two have the same spectrum on a lattice with
+    inversion symmetry.
+
     The endpoint-inclusive grid :math:`\tau = 0 \dots \beta` is kept: the
     :math:`\tau=\beta` slice is what makes the spectral norm readable, and
     :class:`MeasuredGreens` already excludes it from the covariance block.
     The sign convention is detected from the sum rule, as everywhere else.
     """
     params = read_model_params(sim_dir)
+    space = "position"
+    if momentum is not None:
+        r1, r2 = (momentum, 0) if isinstance(momentum, int) else (tuple(momentum) + (0,))[:2]
+        space = "momentum"
     if os.path.isdir(os.path.join(sim_dir, "bins")):
         pairs = (pair,) if isinstance(pair, int) else tuple(pair)
-        bins = np.mean([_read_smoqy_v2_bins(sim_dir, r1, r2, p) for p in pairs], axis=0)
+        bins = np.mean([_read_smoqy_v2_bins(sim_dir, r1, r2, p, space) for p in pairs], axis=0)
         layout = "v2.x (bins_pID-*.h5)"
     elif os.path.isdir(os.path.join(sim_dir, "time-displaced")):
-        bins = _read_smoqy_v1_bins(sim_dir, r1, r2)
+        bins = _read_smoqy_v1_bins(sim_dir, r1, r2, space)
         layout = "v1 (bin-*_pID-*.jld2)"
     else:
         raise FileNotFoundError(
@@ -168,7 +180,8 @@ def read_smoqy_dir(
     mg = from_bins(bins, params["beta"], includes_endpoints=True,
                    label=os.path.basename(os.path.normpath(sim_dir)),
                    dtype=dtype)
-    mg.meta.update(**params, r1=r1, r2=r2, source=sim_dir, layout=layout)
+    mg.meta.update(**params, source=sim_dir, layout=layout,
+                   **({"r1": r1, "r2": r2} if momentum is None else {"momentum": (r1, r2)}))
     return mg
 
 

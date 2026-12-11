@@ -133,6 +133,56 @@ def test_noninteracting_clusters_give_the_single_particle_levels():
     assert np.allclose(r.weights, [0.25, 0.5, 0.25], atol=1e-9)
 
 
+def _ring(L, t=1.0):
+    hop = np.zeros((L, L))
+    for i in range(L):
+        hop[i, (i + 1) % L] = hop[(i + 1) % L, i] = -t
+    return hop
+
+
+def test_a_momentum_of_a_free_ring_is_one_line_at_the_band_energy():
+    L, mu = 6, 0.3
+    for m in range(L // 2 + 1):
+        v = np.cos(2 * math.pi * m * np.arange(L) / L)
+        s = X.hubbard_sectors(_ring(L), 0.0, mu, 5.0, [v])[0]
+        big = s.weights > 1e-9
+        assert np.allclose(s.energies[big], -2 * math.cos(2 * math.pi * m / L) - mu, atol=1e-9)
+    d = X.hubbard_cluster(_ring(4), 0.0, mu, 5.0, site=np.cos(2 * math.pi * np.arange(4) / 4))
+    assert np.allclose(d.energies[d.weights > 1e-9], -mu, atol=1e-9)
+
+
+@pytest.mark.parametrize("U, mu, beta", [(4.0, 2.0, 8.0), (-3.0, -0.7, 5.0)])
+def test_sectors_give_the_spectrum_of_the_whole_matrix(U, mu, beta):
+    hop = _ring(4)
+    hop[0, 0] = 0.3                                              # no symmetry left to hide an error
+    orbitals = [0, 2, np.cos(2 * math.pi * np.arange(4) / 4), np.array([0.2, -1.0, 0.5, 0.7])]
+    x = np.linspace(0.0, 1.0, 33)
+    for o, s in zip(orbitals, X.hubbard_sectors(hop, U, mu, beta, orbitals)):
+        d = X.hubbard_cluster(hop, U, mu, beta, site=o)
+        assert abs(s.weights.sum() - 1) < 1e-12
+        assert np.allclose(s.greens(x), d.greens(x), atol=1e-9)
+        assert abs((s.weights * s.energies).sum() - (d.weights * d.energies).sum()) < 1e-8
+        # the same lines: cumulative weight compared away from the lines themselves
+        w = np.linspace(-12, 12, 4001) + 1e-4
+        near = np.abs(w[:, None] - d.energies[None, :]).min(1) < 1e-6
+        assert np.allclose(s.cdf(w)[~near], d.cdf(w)[~near], atol=1e-8)
+
+
+def test_holstein_cluster_reduces_to_the_atom_and_to_the_hubbard_dimer():
+    x = np.linspace(0.0, 1.0, 33)
+    om, g, U, mu, beta = 1.0, 0.8, 0.5, -0.3, 4.0
+    atom = X.holstein_atom(om, g, U, mu, beta, offset=1.0, n_boson=32)
+    one = X.holstein_cluster(np.zeros((1, 1)), om, g, mu, beta, [0], U=U, n_boson=32)[0]
+    assert np.allclose(one.greens(x), atom.greens(x), atol=1e-12)
+    hop, orbitals = _ring(2) / 2, [0, np.array([1.0, 1.0]), np.array([1.0, -1.0])]
+    free = X.holstein_cluster(hop, om, 0.0, 0.4, 5.0, orbitals, U=2.0, n_boson=5)
+    for s, d in zip(free, X.hubbard_sectors(hop, 2.0, 0.4, 5.0, orbitals)):
+        assert np.allclose(s.greens(x), d.greens(x), atol=1e-9)
+    # the truncation: nothing moves between 12 and 16 levels at this coupling
+    a, b = (X.holstein_cluster(hop, om, 0.7, 0.0, 6.0, orbitals[1:], n_boson=n) for n in (12, 16))
+    assert all(np.allclose(p.greens(x), q.greens(x), atol=1e-8) for p, q in zip(a, b))
+
+
 def test_half_filled_hubbard_dimer_is_particle_hole_symmetric_with_known_poles():
     t, U = 1.0, 4.0
     s = X.hubbard_cluster(np.array([[0, -t], [-t, 0.0]]), U, U / 2, 40.0)       # T -> 0

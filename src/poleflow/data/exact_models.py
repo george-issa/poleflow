@@ -67,7 +67,7 @@ from scipy.special import wofz
 
 __all__ = [
     "EXACT_CONTINUUM", "EXACT_DISCRETE", "ExactTruth", "sample_exact_truth",
-    "DiscreteSpectrum", "lehmann", "hubbard_cluster", "holstein_atom",
+    "DiscreteSpectrum", "lehmann", "hubbard_cluster", "hubbard_sectors", "holstein_cluster", "holstein_atom",
     "sample_discrete_spectrum", "sample_exact_poles", "lattice_greens",
 ]
 
@@ -475,14 +475,17 @@ def lehmann(H: np.ndarray, c_dag: np.ndarray, beta: float, tol: float = 1e-12,
     return DiscreteSpectrum(esum, wsum / wsum.sum(), float(beta), family, params or {})
 
 
-def hubbard_cluster(hop: np.ndarray, U, mu: float, beta: float, site: int = 0,
+def hubbard_cluster(hop: np.ndarray, U, mu: float, beta: float, site=0,
                     family: str = "hubbard_cluster", params: dict | None = None):
     r"""Spin-up spectrum on ``site`` of
     :math:`H = \sum_{ij\sigma} h_{ij} c^\dagger_{i\sigma}c_{j\sigma}
     + \sum_i U_i n_{i\uparrow}n_{i\downarrow} - \mu N`.
 
     ``hop`` is the symmetric one-body matrix (hoppings off the diagonal, site
-    energies on it); ``U`` a scalar or one value per site.
+    energies on it); ``U`` a scalar or one value per site.  ``site`` may be one
+    real amplitude per site instead of an index: the spectrum is then that of
+    the orbital :math:`\sum_j v_j c^\dagger_j` with :math:`v` normalised, a
+    momentum for instance.
     """
     hop = np.asarray(hop, float)
     n = hop.shape[0]
@@ -499,7 +502,162 @@ def hubbard_cluster(hop: np.ndarray, U, mu: float, beta: float, site: int = 0,
     for i in range(n):
         H += U[i] * num[i] @ num[i + n]
     H -= mu * sum(num)
-    return lehmann(H, cd[site], beta, family=family, params=params)
+    if np.ndim(site) == 0:
+        op = cd[int(site)]
+    else:
+        v = np.asarray(site, float)
+        op = sum(a * cd[j] for j, a in enumerate(v / np.linalg.norm(v)))
+    return lehmann(H, op, beta, family=family, params=params)
+
+
+def _one_species(hop: np.ndarray, N: int):
+    """Configurations of ``N`` fermions of one spin on the sites of ``hop`` (bit masks,
+    ascending), the hopping matrix among them and the site occupations ``(dim, n)``."""
+    from itertools import combinations
+    n = hop.shape[0]
+    conf = sorted(sum(1 << i for i in c) for c in combinations(range(n), N))
+    index = {s: a for a, s in enumerate(conf)}
+    occ = np.array([[(s >> i) & 1 for i in range(n)] for s in conf], float).reshape(len(conf), n)
+    T = np.zeros((len(conf), len(conf)))
+    for a, s in enumerate(conf):
+        for j in range(n):
+            if not (s >> j) & 1:
+                continue
+            T[a, a] += hop[j, j]
+            r = s ^ (1 << j)
+            for i in range(n):
+                if i == j or hop[i, j] == 0.0 or (r >> i) & 1:
+                    continue
+                between = r & (((1 << max(i, j)) - 1) ^ ((1 << (min(i, j) + 1)) - 1))
+                T[index[r | (1 << i)], a] += hop[i, j] * (-1.0) ** bin(between).count("1")
+    return conf, index, T, occ
+
+
+def _sector_spectra(hop, Us, mu, beta, vs, phonons=None, tol=1e-12, p_cut=1e-15):
+    """Lehmann sums of ``c^dagger_{v, up}`` block by block in ``(N_up, N_dn)``; lists of line
+    energies and weights, one pair per orbital ``v``.  ``phonons = (omega0, g, n_boson)`` puts
+    one truncated oscillator on every site, coupled to its electron number minus one."""
+    n = hop.shape[0]
+    sp = [_one_species(hop, N) for N in range(n + 1)]
+    if phonons is None:
+        Hb, xs = np.zeros((1, 1)), []
+    else:
+        omega0, g, nb = phonons
+        b = np.diag(np.sqrt(np.arange(1, nb)), 1)
+        one = lambda op, i: np.kron(np.kron(np.eye(nb ** i), op), np.eye(nb ** (n - 1 - i)))
+        Hb = sum(omega0 * one(b.T @ b, i) for i in range(n))
+        xs = [g * one(b + b.T, i) for i in range(n)]
+    eig = {}
+    for Nu in range(n + 1):
+        for Nd in range(n + 1):
+            Tu, Td, ou, od = sp[Nu][2], sp[Nd][2], sp[Nu][3], sp[Nd][3]
+            H = np.kron(Tu, np.eye(len(Td))) + np.kron(np.eye(len(Tu)), Td)
+            H[np.diag_indices_from(H)] += ((ou * Us) @ od.T).reshape(-1) - mu * (Nu + Nd)
+            if xs:
+                occ = (ou[:, None, :] + od[None, :, :]).reshape(-1, n)      # electrons on each site
+                H = np.kron(H, np.eye(len(Hb))) + np.kron(np.eye(len(H)), Hb)
+                for i, x in enumerate(xs):
+                    H += np.kron(np.diag(occ[:, i] - 1.0), x)
+            eig[Nu, Nd] = np.linalg.eigh(H)
+    E0 = min(E[0] for E, _ in eig.values())
+    Z = sum(np.exp(-beta * (E - E0)).sum() for E, _ in eig.values())
+    lines = [([], []) for _ in vs]
+    for Nu in range(n):
+        conf = sp[Nu][0]
+        index_b = sp[Nu + 1][1]
+        # c^dagger_{j, up} between the configurations of Nu and Nu + 1 up electrons
+        C = np.zeros((n, len(index_b), len(conf)))
+        for a, s in enumerate(conf):
+            for j in range(n):
+                if not (s >> j) & 1:
+                    C[j, index_b[s | (1 << j)], a] = (-1.0) ** bin(s & ((1 << j) - 1)).count("1")
+        for Nd in range(n + 1):
+            (Ea, Va), (Eb, Vb) = eig[Nu, Nd], eig[Nu + 1, Nd]
+            pa, pb = np.exp(-beta * (Ea - E0)) / Z, np.exp(-beta * (Eb - E0)) / Z
+            hot_a, hot_b = pa > p_cut, pb > p_cut
+            if not (hot_a.any() or hot_b.any()):
+                continue
+            for v, (es, ws) in zip(vs, lines):
+                Cv = np.tensordot(v, C, 1)                   # acts on the up index, the rest untouched
+                blocks = []
+                if hot_a.any():                              # thermal state below, every state above
+                    Va_ = Va[:, hot_a]
+                    M = Vb.T @ (Cv @ Va_.reshape(len(conf), -1)).reshape(-1, Va_.shape[1])
+                    blocks.append((M * M * (pa[hot_a][None, :] + pb[:, None]),
+                                   Eb[:, None] - Ea[hot_a][None, :]))
+                if hot_b.any() and not hot_a.all():          # thermal state above, the rest below
+                    Va_ = Va[:, ~hot_a]
+                    M = Vb[:, hot_b].T @ (Cv @ Va_.reshape(len(conf), -1)).reshape(-1, Va_.shape[1])
+                    blocks.append((M * M * (pa[~hot_a][None, :] + pb[hot_b][:, None]),
+                                   Eb[hot_b][:, None] - Ea[~hot_a][None, :]))
+                for W, dE in blocks:
+                    keep = W > tol
+                    es.append(dE[keep])
+                    ws.append(W[keep])
+    out = []
+    for es, ws in lines:
+        e, w = np.concatenate(es), np.concatenate(ws)
+        order = np.argsort(e)
+        e, w = e[order], w[order]
+        _, inv = np.unique(np.round(e, 9), return_inverse=True)
+        wsum = np.bincount(inv, weights=w)
+        out.append((np.bincount(inv, weights=w * e) / wsum, wsum / wsum.sum()))
+    return out
+
+
+def _orbitals(orbitals, n):
+    vs = []
+    for o in orbitals:
+        v = np.zeros(n)
+        if np.ndim(o) == 0:
+            v[int(o)] = 1.0
+        else:
+            v = np.asarray(o, float) / np.linalg.norm(o)
+        vs.append(v)
+    return vs
+
+
+def hubbard_sectors(hop: np.ndarray, U, mu: float, beta: float, orbitals,
+                    family: str = "hubbard_cluster", params: dict | None = None,
+                    tol: float = 1e-12, p_cut: float = 1e-15) -> list[DiscreteSpectrum]:
+    r"""The spectra of :func:`hubbard_cluster`, one sector :math:`(N_\uparrow, N_\downarrow)`
+    at a time, for clusters too large for one matrix (eight sites: blocks of 4900
+    states at most, against 65536).
+
+    ``orbitals`` is a list of what ``site`` is there (an index or one real amplitude
+    per site); one spectrum per entry is returned from a single diagonalisation.
+    Pairs of states whose Boltzmann weights are both below ``p_cut`` are left out:
+    together they hold less than that of the spectral weight per line.
+    """
+    hop = np.asarray(hop, float)
+    n = hop.shape[0]
+    Us = np.broadcast_to(np.asarray(U, float), (n,))
+    return [DiscreteSpectrum(e, w, float(beta), family, params or {})
+            for e, w in _sector_spectra(hop, Us, mu, beta, _orbitals(orbitals, n), None, tol, p_cut)]
+
+
+def holstein_cluster(hop: np.ndarray, omega0: float, g: float, mu: float, beta: float, orbitals,
+                     U=0.0, n_boson: int = 24, family: str = "holstein_cluster",
+                     params: dict | None = None, tol: float = 1e-12,
+                     p_cut: float = 1e-15) -> list[DiscreteSpectrum]:
+    r"""Spin-up spectra of a Holstein(--Hubbard) cluster,
+
+    .. math::
+        H = \sum_{ij\sigma} h_{ij} c^\dagger_{i\sigma}c_{j\sigma}
+        + \sum_i \big[\Omega\, b^\dagger_i b_i + g\,(b_i + b^\dagger_i)(n_i - 1)
+        + U n_{i\uparrow}n_{i\downarrow}\big] - \mu N ,
+
+    with every phonon truncated at ``n_boson`` levels; the matrices grow as
+    ``n_boson ** sites``, so two sites is the practical size.  The truncation is
+    converged when the answer no longer moves with ``n_boson``.  ``orbitals`` as in
+    :func:`hubbard_sectors`.
+    """
+    hop = np.asarray(hop, float)
+    n = hop.shape[0]
+    Us = np.broadcast_to(np.asarray(U, float), (n,))
+    return [DiscreteSpectrum(e, w, float(beta), family, params or {})
+            for e, w in _sector_spectra(hop, Us, mu, beta, _orbitals(orbitals, n),
+                                        (float(omega0), float(g), int(n_boson)), tol, p_cut)]
 
 
 def holstein_atom(omega0: float, g: float, U: float, mu: float, beta: float,

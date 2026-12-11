@@ -1,13 +1,16 @@
-# Known-answer DQMC data: a half-filled Hubbard ring of L sites (L >= 3).
+# Known-answer DQMC data: a Hubbard ring of L sites (L >= 3).
 #
 # L sites on a periodic chain, hopping t = 1, on-site U in the particle-hole
-# symmetric form, mu = 0 (half filling; no sign problem for even L).  The spectrum
+# symmetric form, U (n_up - 1/2)(n_dn - 1/2) - mu n.  With U > 0 and mu = 0 the ring
+# is half filled and there is no sign problem for even L.  With U < 0 there is none
+# at any mu (the two spins have the same determinant), so an attractive ring can be
+# run away from half filling; its fields couple to the density.  The spectrum
 # is known by exact diagonalisation (`poleflow.data.exact_models.hubbard_cluster`):
 # dozens of lines for L = 4, against four for the dimer of `hubbard_dimer.jl`, so
 # the binned local G(tau) this script writes is real Monte Carlo data of a dense
 # line spectrum whose continuation can be checked against the right answer.
 #
-#   julia --project=scripts/dqmc scripts/dqmc/hubbard_ring.jl <L> <U> <beta> <dtau> <N_bins> <bin_size> <outdir> [seed]
+#   julia --project=scripts/dqmc scripts/dqmc/hubbard_ring.jl <L> <U> <beta> <dtau> <N_bins> <bin_size> <outdir> [seed] [mu]
 #
 # The same updates and measurements as hubbard_dimer.jl (SmoQyDQMC 2.0.11): Hirsch
 # spin decoupling, local + reflection updates, symmetric Trotter propagators.
@@ -18,11 +21,13 @@ import SmoQyDQMC.JDQMCFramework as dqmcf
 using Random
 using Printf
 
-function run_ring(; L, U, β, Δτ, N_bins, bin_size, filepath, seed, N_therm = 2_000, N_updates = 2,
+function run_ring(; L, U, β, Δτ, N_bins, bin_size, filepath, seed, μ = 0.0, N_therm = 2_000, N_updates = 2,
                    n_stab = 10, δG_max = 1e-6, symmetric = true)
 
     N_measurements = N_bins * bin_size
-    datafolder_prefix = @sprintf "hubbard_ring%d_U%.2f_b%.2f_dt%.3f" L U β Δτ
+    datafolder_prefix = μ == 0 ? (@sprintf "hubbard_ring%d_U%.2f_b%.2f_dt%.3f" L U β Δτ) :
+                                 (@sprintf "hubbard_ring%d_U%.2f_mu%.2f_b%.2f_dt%.3f" L U μ β Δτ)
+    U >= 0 && μ != 0 && error("a repulsive ring away from half filling has a sign problem; not set up here")
     simulation_info = SimulationInfo(filepath = filepath, datafolder_prefix = datafolder_prefix,
                                      write_bins_concurrent = false, sID = 1)
     initialize_datafolder(simulation_info)
@@ -39,7 +44,7 @@ function run_ring(; L, U, β, Δτ, N_bins, bin_size, filepath, seed, N_therm = 
 
     tight_binding_model = TightBindingModel(
         model_geometry = model_geometry, t_bonds = [bond], t_mean = [1.0], t_std = [0.0],
-        ϵ_mean = [0.0], ϵ_std = [0.0], μ = 0.0)
+        ϵ_mean = [0.0], ϵ_std = [0.0], μ = μ)
     hubbard_model = HubbardModel(ph_sym_form = true, U_orbital = [1], U_mean = [U],
                                  U_std = [0.0])
     model_summary(simulation_info = simulation_info, β = β, Δτ = Δτ, model_geometry = model_geometry,
@@ -49,7 +54,8 @@ function run_ring(; L, U, β, Δτ, N_bins, bin_size, filepath, seed, N_therm = 
         tight_binding_model = tight_binding_model, model_geometry = model_geometry, rng = rng)
     hubbard_parameters = HubbardParameters(
         model_geometry = model_geometry, hubbard_model = hubbard_model, rng = rng)
-    hst_parameters = HubbardSpinHirschHST(β = β, Δτ = Δτ, hubbard_parameters = hubbard_parameters, rng = rng)
+    HST = U < 0 ? HubbardDensityHirschHST : HubbardSpinHirschHST      # real fields for either sign
+    hst_parameters = HST(β = β, Δτ = Δτ, hubbard_parameters = hubbard_parameters, rng = rng)
 
     measurement_container = initialize_measurement_container(model_geometry, β, Δτ)
     initialize_measurements!(measurement_container, tight_binding_model)
@@ -117,7 +123,7 @@ function run_ring(; L, U, β, Δτ, N_bins, bin_size, filepath, seed, N_therm = 
                             measurement = measurement, bin_size = bin_size, Δτ = Δτ)
     end
     merge_bins(simulation_info)
-    metadata = Dict("L" => L, "U" => U, "beta" => β, "dtau" => Δτ, "N_bins" => N_bins, "bin_size" => bin_size,
+    metadata = Dict("L" => L, "U" => U, "mu" => μ, "beta" => β, "dtau" => Δτ, "N_bins" => N_bins, "bin_size" => bin_size,
                     "N_updates" => N_updates, "N_therm" => N_therm, "seed" => seed,
                     "symmetric" => symmetric, "dG" => δG,
                     "local_acceptance_rate" => acc / (N_measurements * N_updates))
@@ -131,5 +137,6 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     run_ring(L = parse(Int, ARGS[1]), U = parse(Float64, ARGS[2]), β = parse(Float64, ARGS[3]),
              Δτ = parse(Float64, ARGS[4]), N_bins = parse(Int, ARGS[5]), bin_size = parse(Int, ARGS[6]),
-             filepath = ARGS[7], seed = length(ARGS) > 7 ? parse(Int, ARGS[8]) : 1234)
+             filepath = ARGS[7], seed = length(ARGS) > 7 ? parse(Int, ARGS[8]) : 1234,
+             μ = length(ARGS) > 8 ? parse(Float64, ARGS[9]) : 0.0)
 end
