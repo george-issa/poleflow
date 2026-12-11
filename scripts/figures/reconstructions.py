@@ -99,8 +99,9 @@ def stick(key):
                   markersize=9, markeredgewidth=STICK[key]["lw"])
 
 
-def legend(fig, entries, scores=True, **place):
-    """The row above the panels.  poleflow is one entry: its mean drawn over its band."""
+def legend(fig, entries, scores=True, note=r"numbers: error $W_1$", **place):
+    """The row above the panels.  poleflow is one entry: its mean drawn over its band.
+    `note` says what the numbers in the panels are."""
     known = {"exact": (line("exact"), "exact"), "exact lines": (stick("exact"), r"exact lines (height $\propto$ weight)"),
              "this": ((Patch(**BAND), line("this")), f"poleflow (mean, 90{PCT} band)"),
              "this lines": (stick("this"), "poleflow, lines")}
@@ -108,15 +109,17 @@ def legend(fig, entries, scores=True, **place):
     handles, labels = list(handles), list(labels)
     if scores:
         handles.append(Line2D([], [], ls="", marker=""))
-        labels.append(r"numbers: error $W_1$")
+        labels.append(note)
     place = {"loc": "upper center", "ncol": len(handles), "bbox_to_anchor": (0.5, 1.0), **place}
     return fig.legend(handles, labels, handler_map={tuple: HandlerTuple(ndivide=1, pad=0)}, **place)
 
 
-def panel(ax, k, drawn, top, scores=()):
+def panel(ax, k, drawn, top, scores=(), fmt="{:.3f}", mark_best=True, side="right"):
     """The letter of a panel (top left) and the errors of the methods (top right, `scores` is a list of
     (method, W1)).  The axis is raised until both stand clear of what is drawn there: `drawn` is a list
-    of (x, y) and `top` the upper limit the curves ask for."""
+    of (x, y) and `top` the upper limit the curves ask for.  With `mark_best` off no number is bold:
+    for numbers that are not errors (a fit to the data is not better for being below 1).  With
+    `side="auto"` the numbers go beside the letter when the curves are lower there than on the right."""
     fig = ax.figure
     box = ax.get_position()
     w_pt, h_pt = box.width * fig.get_figwidth() * 72, box.height * fig.get_figheight() * 72
@@ -126,15 +129,22 @@ def panel(ax, k, drawn, top, scores=()):
         return max((float(np.max(np.minimum(y, top)[(x >= lo) & (x <= hi)], initial=0.0)) for x, y in drawn), default=0.0)
 
     need = [highest(x0, x0 + (x1 - x0) * 22 / w_pt) / (1 - 15 / h_pt)]
+    left = False
     if scores:
-        need.append(highest(x1 - (x1 - x0) * 40 / w_pt, x1) / (1 - (5 + 9.3 * len(scores)) / h_pt))
+        room = 1 - (5 + 9.3 * len(scores)) / h_pt
+        at_right = highest(x1 - (x1 - x0) * 40 / w_pt, x1) / room
+        at_left = highest(x0 + (x1 - x0) * 22 / w_pt, x0 + (x1 - x0) * 66 / w_pt) / room
+        left = side == "auto" and at_left < at_right and max(at_right, need[0]) * 1.03 > top
+        need.append(at_left if left else at_right)
     top = max(top, 1.03 * max(need))
     ax.set_ylim(0, top)
-    ax.text(0.03, 0.965, bold(f"({'abcdefghijklmnop'[k]})"), transform=ax.transAxes, fontsize=9, va="top")
+    ax.text(0.03, 0.965, bold(f"({'abcdefghijklmnopqrstuvwxyz'[k]})"), transform=ax.transAxes, fontsize=9, va="top")
     if scores:
-        best = min(v for _, v in scores)
-        ax.legend([line(key) for key, _ in scores], [bold(f"{v:.3f}") if v == best else f"{v:.3f}" for _, v in scores],
-                  loc="upper right", bbox_to_anchor=(1.0, 1.0), borderaxespad=0.15, borderpad=0.1, handlelength=1.25,
+        best = min(v for _, v in scores) if mark_best else None
+        ax.legend([line(key) for key, _ in scores],
+                  [bold(fmt.format(v)) if v == best else fmt.format(v) for _, v in scores],
+                  loc="upper left" if left else "upper right", bbox_to_anchor=(24 / w_pt if left else 1.0, 1.0),
+                  borderaxespad=0.15, borderpad=0.1, handlelength=1.25,
                   handletextpad=0.4, labelspacing=0.12, fontsize=7.5)
     return top
 
