@@ -195,6 +195,10 @@ RANGE_TOLERANCE = 1e-4
 #: Seconds one linear program of :func:`prior_free_bounds` may take before its window is given up
 #: (a third of it for the simplex method, then all of it for the interior-point method).
 BOUNDS_TIME_LIMIT = 30.0
+#: Seconds one dataset may lose on programs that did not finish before its remaining windows
+#: are given up untried.  Where they do not finish, most of them do not: 9 of 11 windows on
+#: DQMC rings at beta = 20, which held a report up for half an hour and more.
+BOUNDS_GIVE_UP = 120.0
 #: Resolvable cells of the data over which :meth:`PosteriorReport.plot` smooths each sample.
 FIGURE_CELLS = 0.25
 #: Fewest bins :func:`continue_measured` takes.  With fewer, no bin can be held out to measure
@@ -298,13 +302,23 @@ class _DataAlone:
         self.A_ub = np.vstack([B, -B])
         self.b_ub = np.concatenate([d + box_sigma, box_sigma - d])
         self.A_eq, self.b_eq = np.ones((1, self.om.size)), np.array([self.N])
+        self.lost = 0.0                                              # seconds on programs that did not finish
 
     def range(self, c) -> dict:
-        """Smallest and largest value of ``sum_m c_m a_m / N``: ``lo``, ``hi``, ``feasible``."""
+        """Smallest and largest value of ``sum_m c_m a_m / N``: ``lo``, ``hi``, ``feasible``.
+        Once :data:`BOUNDS_GIVE_UP` seconds have gone on programs that did not finish, no
+        further program of this dataset is tried: the window is returned as not solved."""
+        import time
+
         from scipy.optimize import linprog
 
         res = {"feasible": True}
         for key, sign in (("lo", 1.0), ("hi", -1.0)):
+            if self.lost >= BOUNDS_GIVE_UP:
+                res["feasible"] = False
+                res[key] = float("nan")
+                continue
+            t0 = time.monotonic()
             # The simplex method can stall on these programs (many are degenerate: the bound is
             # zero); the interior-point method then finishes in seconds, with the same value.
             for method, limit in (("highs", BOUNDS_TIME_LIMIT / 3.0), ("highs-ipm", BOUNDS_TIME_LIMIT)):
@@ -313,6 +327,8 @@ class _DataAlone:
                 if r.status in (0, 2):
                     break
             if r.status != 0:
+                if r.status != 2:
+                    self.lost += time.monotonic() - t0
                 res["feasible"] = False
                 res[key] = float("nan")
                 # 2: no non-negative spectrum satisfies the box; anything else: not solved in time
@@ -355,7 +371,9 @@ def prior_free_bounds(G, x, beta, sigma, inv_sqrt_R=None, windows=DEFAULT_WINDOW
     simplex method is given a third of :data:`BOUNDS_TIME_LIMIT` seconds,
     then the interior-point method all of it (the simplex method stalls on
     some of these programs, which the other solves in seconds to the same
-    value within 4e-6).  Left unsolved after that, on a DQMC dataset of 384
+    value within 4e-6).  When :data:`BOUNDS_GIVE_UP` seconds have gone on
+    programs that did not finish, the remaining windows are not tried.
+    Left unsolved after that, on a DQMC dataset of 384
     runs: windows of 19 runs with relative error bars of 2e-6 to 7e-5, where
     the whitened problem spans twelve orders of magnitude
     (TRAINING.md (xlv)).

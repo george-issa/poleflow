@@ -69,6 +69,28 @@ def test_a_range_that_cannot_be_computed_is_reported_as_such(monkeypatch):
     assert "not computed" in rep.summary() and "nan" not in rep.summary()
 
 
+def test_a_dataset_whose_programs_do_not_finish_is_given_up(monkeypatch):
+    # where the programs do not finish they would each run to the time limit, window after
+    # window; after BOUNDS_GIVE_UP seconds lost the remaining windows are not tried
+    import scipy.optimize as O
+
+    import poleflow.posterior as P
+    inst = C.draw(C.realize("lorentz pair"), 1e-3, 7)
+    tr = inst.truth
+    calls, real = [], O.linprog
+
+    def counted(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(O, "linprog", counted)
+    monkeypatch.setattr(P, "BOUNDS_TIME_LIMIT", 1e-9)                  # no program can finish
+    monkeypatch.setattr(P, "BOUNDS_GIVE_UP", 1e-12)
+    bnd = P.prior_free_bounds(inst.G[0], tr.x, tr.beta, inst.sigma[0], inst.isr)
+    assert len(calls) == 2                                             # the two methods, on the first program only
+    assert all(not b["feasible"] and not b.get("no_spectrum", False) for b in bnd)
+
+
 def test_posterior_report_on_the_reference_flow():
     path = "out/flow/F_60k.pt"
     if not os.path.exists(path):
