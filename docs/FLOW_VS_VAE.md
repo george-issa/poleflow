@@ -44,8 +44,8 @@ that one set of weights serves every β and Δτ.
    cannot: agreement with the measured G(τ) to the last digit, with its
    covariance. The VAE asked one network for both.
 6. **Uncertainty that can be checked.** Samples give intervals, and intervals
-   can be counted against exact answers. This is what the tables of the README
-   are.
+   can be counted against exact answers. This is what the tables of
+   [`RESULTS.md`](RESULTS.md) are.
 
 ## Measured, side by side
 

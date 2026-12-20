@@ -98,8 +98,8 @@ keep this in hand:
 Positivity is not imposed on the samples by default, and there is no penalty
 for it in training. A restraint on negative weight in the fit was tried and
 switched off: it shortens the intervals on line spectra. How much weight
-single samples carry below zero is measured and stated in the README (Known
-limits). With all $b_p = 0$ the expansion is a positive mixture of Lorentzians,
+single samples carry below zero is measured and stated in
+[`LIMITS.md`](LIMITS.md). With all $b_p = 0$ the expansion is a positive mixture of Lorentzians,
 the discrete analogue of the observation that respecting the Nevanlinna
 analytic structure yields positive and normalised spectra
 ([Fei, Yeh & Gull, PRL 126, 056402 (2021)][nevanlinna]).
@@ -235,7 +235,7 @@ normalised spectrum consistent with the data could have, from two linear
 programs per window, with no trained model. `poleflow/posterior.py`,
 `poleflow/resolution.py`.
 
-What was measured on the way to this design, and every table of the README,
+What was measured on the way to this design, and every table of [`RESULTS.md`](RESULTS.md),
 is in [`TRAINING.md`](TRAINING.md). The scripts of experiments that did not
 enter the pipeline are at the tag `v0.2.0`. How this model differs from the
 variational autoencoder it replaced is in [`FLOW_VS_VAE.md`](FLOW_VS_VAE.md).
@@ -247,7 +247,7 @@ variational autoencoder it replaced is in [`FLOW_VS_VAE.md`](FLOW_VS_VAE.md).
 - **$\chi^2 \approx 1$ does not imply a correct $A(\omega)$.** It means the fit is
   consistent with the data at the noise level. Nothing more.
 - **The intervals are a posterior under the training prior.** They were tested
-  on the spectra listed in the README and say nothing about a spectrum unlike
+  on the spectra of [`RESULTS.md`](RESULTS.md) and say nothing about a spectrum unlike
   all of them. The range allowed by the data alone does not have this limit.
 - **A single sample is not a spectrum to plot.** The report is about what the
   samples share.

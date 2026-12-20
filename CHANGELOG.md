@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The README is short: what the report gives, the main results with three
+  figures, one example. How to give the data and read the report is in
+  `docs/USAGE.md`, the tables of the tests in `docs/RESULTS.md` and the limits
+  in `docs/LIMITS.md`. No number changed.
+- `figures/` holds every figure as PNG beside the PDF, two summaries drawn by
+  `scripts/figures/summary.py` (how often the intervals hold, error and time
+  next to StochSK and MaxEnt of ACFlow) and the figure of one report.
 - The package holds the flow pipeline only. The earlier latent-variable model
   (VAE), its training, the commands `pretrain`, `finetune` and `eval`, and the
   scripts of experiments that did not enter the pipeline are removed. They are
