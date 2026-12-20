@@ -1,8 +1,30 @@
 # Figures
 
-Four reconstructions, each next to established methods on the same data. In all of them the blue
-curve is the mean of the samples of poleflow and the blue band holds 90% of them. No spectrum was
-picked by its result: each figure shows fixed families or every case of its run.
+Two summaries of the tests against exact answers, four reconstructions next to established methods
+on the same data, and the figure of one report. Every figure is here as PDF and as PNG.
+
+## Summaries
+
+![How often the stated intervals hold the exact weight](intervals.png)
+
+[`intervals.pdf`](intervals.pdf): how often the stated 50% and 90% intervals, and the range allowed
+by the data alone, hold the exact weight in the windows the data resolve. The dashed lines are the
+stated levels.
+
+![Error and time per test next to StochSK and MaxEnt of ACFlow](accuracy.png)
+
+[`accuracy.pdf`](accuracy.pdf): the error W₁ of the spectrum, the error of the weight in the windows
+the data resolve, and the time per test, for poleflow, StochSK and MaxEnt of ACFlow on the same
+data. ACT100 is at β = 20, the exact spectra at β = 8.
+
+Both are drawn by `scripts/figures/summary.py` from the stored results of the judges. The tables
+behind them are in [`docs/RESULTS.md`](../docs/RESULTS.md).
+
+## Reconstructions
+
+In all four the blue curve is the mean of the samples of poleflow and the blue band holds 90% of
+them. No spectrum was picked by its result: each figure shows fixed families or every case of its
+run.
 
 | File | Spectra | Next to |
 |---|---|---|
@@ -20,8 +42,8 @@ is taken on) its errors in that figure fall by 1% to 23% and the order of the tw
 the same in every panel.
 
 The blue band is the band of the samples at each frequency. It is not the tested statement of the
-report: that is the weight in the windows the data resolve, which the tables of the main README
-count against exact answers. At a sharp feature (a van Hove peak, a band edge, two peaks closer
+report: that is the weight in the windows the data resolve, which the tables of
+[`docs/RESULTS.md`](../docs/RESULTS.md) count against exact answers. At a sharp feature (a van Hove peak, a band edge, two peaks closer
 than the data resolve) the exact curve leaves the band.
 
 One theme: 6.75 in wide (the text width of a two-column conference page), text set by LaTeX in
@@ -30,5 +52,21 @@ stochastic method (StochSK, SmoQyDEAC) the thin orange line, MaxEnt the dashed g
 
 All four are drawn by `scripts/figures/reconstructions.py` from the stored results of the judges;
 its first lines give the commands. Without LaTeX the script sets the text in STIX. The numbers
-behind the tables of the main README come from the judges themselves
+behind the tables of [`docs/RESULTS.md`](../docs/RESULTS.md) come from the judges themselves
 (`scripts/judges/run_gates.sh`), which write their own figures beside their results in `out/`.
+
+![Six lattice spectra with exact answers](lattice_spectra.png)
+
+![Lorentzians, Gaussians and pole sets](peaks.png)
+
+![Twelve exactly diagonalised models](line_spectra.png)
+
+![Nine DQMC runs of the Holstein model](holstein_dqmc.png)
+
+## The figure of a report
+
+![The figure of the report on a Holstein DQMC run](report_example.png)
+
+`report_example.png` is what `poleflow continue --figure` writes for the Holstein run of the main
+README (Ω = 1, λ = 0.325, β = 8, 400 bins): the spectrum with its band and the width the data
+resolve, the misfit of the samples, and the weight per window in the two tables of the report.

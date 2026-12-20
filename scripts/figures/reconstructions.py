@@ -18,8 +18,8 @@
             `holstein_curves` runs those nine again with more samples for a smooth band; the
             figure uses its curves when they are there, the stored ones of the judge if not.
 
-Every figure is written as OUT/<name>.pdf (vector, fonts embedded), 6.75 in wide, which is the text
-width of a two-column conference page.  The text is set by LaTeX in Times when `latex` is installed,
+Every figure is written as OUT/<name>.pdf (vector, fonts embedded) and OUT/<name>.png, 6.75 in wide,
+which is the text width of a two-column conference page.  The text is set by LaTeX in Times when `latex` is installed,
 and by matplotlib in STIX (the same letter shapes) when it is not.  No spectrum is picked by its
 result: `lattice` shows six fixed families, `peaks` the first two draws of every family, `lines`
 and `holstein` every case of their runs at the stated setting.
@@ -49,6 +49,7 @@ from matplotlib.patches import Patch
 
 TEX = shutil.which("latex") is not None
 WIDTH = 6.75                                           # inches
+PNG_DPI = 300
 # one colour per method, the same in every figure; line width and dashes repeat the identity
 BLUE, ORANGE, AQUA, INK = "#257de0", "#f47230", "#00b894", "#191919"
 BAND = dict(color=BLUE, alpha=0.22, lw=0)
@@ -86,8 +87,9 @@ def save(fig, out, name):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     fig.savefig(out / f"{name}.pdf")
+    fig.savefig(out / f"{name}.png", dpi=PNG_DPI)        # GitHub does not show a PDF inside a page
     plt.close(fig)
-    print(f"-> {out / name}.pdf")
+    print(f"-> {out / name}.pdf, .png")
 
 
 def line(key):
