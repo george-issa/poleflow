@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The README opens with what the package does, why to use it and a quick
+  start, then the figure of a report read panel by panel. The layout of the
+  repository and the tests are in `CONTRIBUTING.md`.
+- A GitHub release holds the wheel and the archive only.
+
 ## 0.3.0
 
 - The name is written PoleFlow. The package, the import and the command stay

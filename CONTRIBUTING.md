@@ -14,6 +14,44 @@ with the trained checkpoints in place: the tests of the posterior report need
 them at fixed paths under `out/` (named in the tests) and are skipped without
 them.
 
+## Repository layout
+
+```
+poleflow/
+├── src/poleflow/
+│   ├── posterior.py          # the posterior report
+│   ├── fitting.py            # the fit stage of the report
+│   ├── resolution.py         # the windows the data resolve
+│   ├── models/               # flow model, encoder, positive form
+│   ├── physics/              # kernel, poles → G(τ), least squares, positivity
+│   ├── data/                 # readers, covariance, training prior, exact models
+│   ├── evaluation/           # test spectra of the judges and two DQMC data files
+│   ├── benchmark/            # MaxEnt on the same data (vendored ana_cont)
+│   └── cli.py                # the poleflow command
+├── scripts/train/            # the training recipe: run_training.sh
+├── scripts/judges/           # the judges of the report: run_gates.sh runs them all
+├── scripts/actest/           # ACT100
+├── scripts/acflow/           # ACFlow's solvers on the same data (Julia)
+├── scripts/dqmc/             # DQMC runs of exactly solvable clusters (Julia) and their judges
+├── scripts/figures/          # draws figures/
+├── scripts/release/          # the README of the package on PyPI
+├── figures/                  # reconstructions next to established methods, and the two summaries
+├── docs/                     # USAGE, RESULTS, LIMITS, DESIGN, TRAINING (the record), FLOW_VS_VAE
+└── tests/
+```
+
+## Tests
+
+```bash
+pytest -n auto
+```
+
+The suite checks the physics (kernel, sum rules, causality, the positivity
+certificate), the readers, the training prior, the fit, and the report. It
+takes one to two minutes on a fresh clone. The tests of the report need trained checkpoints at
+fixed paths under `out/` (named in the tests), which are not published, and
+are skipped without them.
+
 ## Reporting a problem
 
 Open an issue. For a result that looks wrong, include the printed report and
