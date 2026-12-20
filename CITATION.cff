@@ -1,12 +1,12 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
-title: "poleflow: analytic continuation of imaginary-time Green's functions with tested error bars"
+title: "PoleFlow: analytic continuation of imaginary-time Green's functions with tested error bars"
 authors:
   - family-names: Issa
     given-names: George
-version: 0.2.0
-date-released: 2026-12-07
+version: 0.3.0
+date-released: 2026-12-20
 license: MIT
 repository-code: "https://github.com/george-issa/poleflow"
 keywords:

@@ -48,10 +48,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Build
+      - name: Build as the release does
         run: |
-          python -m pip install --upgrade pip build
+          python scripts/release/absolute_links.py v0.0.0
+          python -m pip install --upgrade pip build twine
           python -m build
+          twine check --strict dist/*
       - name: Install the wheel and run it outside the source tree
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu

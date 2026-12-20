@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- The name is written PoleFlow. The package, the import and the command stay
+  `poleflow`.
+- The package is on PyPI: `pip install poleflow`. A tag publishes it there by
+  trusted publishing, with the links of the README made absolute at the tag
+  (`scripts/release/absolute_links.py`).
 - The README is short: what the report gives, the main results with three
   figures, one example. How to give the data and read the report is in
   `docs/USAGE.md`, the tables of the tests in `docs/RESULTS.md` and the limits

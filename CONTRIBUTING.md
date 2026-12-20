@@ -36,4 +36,4 @@ script that produced it and a figure.
 
 The version is `__version__` in `src/poleflow/__init__.py`. A release is a tag
 `vX.Y.Z` on `main` with a section in `CHANGELOG.md`; the tag builds the
-package and opens the GitHub release.
+package, publishes it on PyPI and opens the GitHub release.

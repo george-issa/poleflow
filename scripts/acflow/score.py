@@ -33,7 +33,7 @@ import benchmark as B
 from poleflow.resolution import data_resolution
 
 SOLVERS = ("MaxEnt", "StochAC", "StochSK", "StochOM")
-NAMES = {"poleflow": "poleflow", "maxent": "MaxEnt (ana_cont)", "MaxEnt": "MaxEnt (ACFlow)",
+NAMES = {"poleflow": "PoleFlow", "maxent": "MaxEnt (ana_cont)", "MaxEnt": "MaxEnt (ACFlow)",
          "StochAC": "StochAC (ACFlow)", "StochSK": "StochSK (ACFlow)", "StochOM": "StochOM (ACFlow)"}
 COLORS = {"poleflow": "#2a78d6", "maxent": "#7d7c78", "MaxEnt": "#b9b8b3", "StochAC": "#c8862a",
           "StochSK": "#8a5fb5", "StochOM": "#3d9970"}

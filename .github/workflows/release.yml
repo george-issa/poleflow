@@ -1,7 +1,11 @@
 name: release
 
-# A tag vX.Y.Z builds the package and opens a GitHub release with it.
-# The notes are the section of CHANGELOG.md for that version.
+# A tag vX.Y.Z builds the package, publishes it on PyPI and opens a GitHub
+# release with it. The notes are the section of CHANGELOG.md for that version.
+#
+# PyPI takes the upload by trusted publishing: no token is stored here. The
+# project on PyPI names this repository, this workflow file and the
+# environment `pypi` as its publisher.
 
 on:
   push:
@@ -9,11 +13,15 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: pypi
+      url: https://pypi.org/project/poleflow/
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -23,16 +31,24 @@ jobs:
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/poleflow/__init__.py)
           test "v$version" = "$GITHUB_REF_NAME"
+      - name: Links of the README as absolute addresses at this tag
+        run: python scripts/release/absolute_links.py "$GITHUB_REF_NAME"
       - name: Build
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install --upgrade pip build twine
           python -m build
+          twine check --strict dist/*
       - name: Notes from the changelog
         run: |
           awk -v v="${GITHUB_REF_NAME#v}" '
             /^## / { on = ($2 == v) ; next }
             on { print }' CHANGELOG.md > notes.md
           test -s notes.md
+      # a version on PyPI cannot be replaced: everything that can fail is above this step
+      - name: PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}

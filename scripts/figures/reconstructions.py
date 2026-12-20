@@ -24,7 +24,7 @@ and by matplotlib in STIX (the same letter shapes) when it is not.  No spectrum 
 result: `lattice` shows six fixed families, `peaks` the first two draws of every family, `lines`
 and `holstein` every case of their runs at the stated setting.
 
-One theme for the four figures: poleflow is the thick blue line with its 90% band, the exact answer
+One theme for the four figures: PoleFlow is the thick blue line with its 90% band, the exact answer
 is black, a stochastic method is the thin orange line, MaxEnt the dashed green one.  The numbers in
 the corner of a panel are the errors W1 (area between the reconstructed and the exact cumulative
 weight), beside the line of their method, the lowest in bold.
@@ -102,11 +102,11 @@ def stick(key):
 
 
 def legend(fig, entries, scores=True, note=r"numbers: error $W_1$", **place):
-    """The row above the panels.  poleflow is one entry: its mean drawn over its band.
+    """The row above the panels.  PoleFlow is one entry: its mean drawn over its band.
     `note` says what the numbers in the panels are."""
     known = {"exact": (line("exact"), "exact"), "exact lines": (stick("exact"), r"exact lines (height $\propto$ weight)"),
-             "this": ((Patch(**BAND), line("this")), f"poleflow (mean, 90{PCT} band)"),
-             "this lines": (stick("this"), "poleflow, lines")}
+             "this": ((Patch(**BAND), line("this")), f"PoleFlow (mean, 90{PCT} band)"),
+             "this lines": (stick("this"), "PoleFlow, lines")}
     handles, labels = zip(*[known[e] if e in known else (line(e[0]), e[1]) for e in entries])
     handles, labels = list(handles), list(labels)
     if scores:

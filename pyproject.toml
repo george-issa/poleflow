@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "poleflow"
+name = "PoleFlow"
 dynamic = ["version"]
 description = "Analytic continuation of imaginary-time Green's functions from quantum Monte Carlo to spectral functions, with tested error bars."
 readme = "README.md"

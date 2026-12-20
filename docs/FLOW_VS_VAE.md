@@ -1,4 +1,4 @@
-# poleflow and the VAE before it
+# PoleFlow and the VAE before it
 
 The first model of this project was a variational autoencoder (VAE). It is no
 longer in the package. Its code is at the tag `v0.2.0`
@@ -8,7 +8,7 @@ says what changed and why the present model does better.
 
 ## The two models
 
-| | VAE | poleflow |
+| | VAE | PoleFlow |
 |---|---|---|
 | Output | one pole set for a G(τ) | 200 pole sets, drawn from p(poles given G) |
 | Path from data to poles | G(τ) → one latent vector (24 numbers in its last version) → decoder → 16 poles | 12 pole tokens that attend to every time slice of G(τ) |
@@ -30,7 +30,7 @@ that one set of weights serves every β and Δτ.
    Flow matching learns the distribution itself. Two samples differ where the
    data do not decide, and agree where they do.
 2. **No bottleneck.** The VAE passed everything it knew about G(τ) through
-   one latent vector. In poleflow every pole token reads every time slice by attention,
+   one latent vector. In PoleFlow every pole token reads every time slice by attention,
    at every layer.
 3. **One loss.** The VAE balanced six or more terms, and the balance had to be
    found again when the data changed. Flow matching regresses one velocity
@@ -73,7 +73,7 @@ narrow. The fit and the band table bring it to the stated level.
   (spectrum → G(τ) → noise), and the network learns the posterior over the
   parameters. Flow matching was brought to this setting by Wildberger, Dax et
   al. (NeurIPS 2023, arXiv:2305.17161), for gravitational-wave signals.
-  poleflow is the same construction for analytic continuation, followed by a
+  PoleFlow is the same construction for analytic continuation, followed by a
   fit of every sample.
 - **Transformers for sets.** An encoder over the tokens of the input and a
   decoder over a fixed number of output slots, matched to the targets by the

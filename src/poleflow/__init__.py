@@ -12,7 +12,7 @@ See :mod:`poleflow.physics` for the forward map and ``docs/DESIGN.md`` for the
 design and the literature.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from . import physics  # noqa: F401,E402
 

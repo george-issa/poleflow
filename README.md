@@ -1,7 +1,7 @@
-# poleflow
+# PoleFlow
 
 [![tests](https://github.com/george-issa/poleflow/actions/workflows/tests.yml/badge.svg)](https://github.com/george-issa/poleflow/actions/workflows/tests.yml)
-[![release](https://img.shields.io/github/v/release/george-issa/poleflow)](https://github.com/george-issa/poleflow/releases)
+[![PyPI](https://img.shields.io/pypi/v/poleflow)](https://pypi.org/project/poleflow/)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue)](pyproject.toml)
 [![license](https://img.shields.io/github/license/george-issa/poleflow)](LICENSE)
 
@@ -21,7 +21,7 @@ same data, the lowest in bold.
 
 Extracting A(ω) from G(τ) is an ill-posed inverse problem: many different
 spectra reproduce the same G(τ) within its error bars. A method that returns
-one curve hides this. poleflow draws 200 spectra, keeps those that fit the
+one curve hides this. PoleFlow draws 200 spectra, keeps those that fit the
 data, and reports what they agree on:
 
 - **A spectrum with its band.** The mean of the samples and the band that
@@ -59,7 +59,7 @@ between the reconstructed and the exact cumulative weight (lower is better).
 At relative error bars of 10⁻³, next to the solvers of
 [ACFlow](https://github.com/huangli712/ACFlow) on the same data:
 
-| W₁ of the spectrum | poleflow | StochSK | MaxEnt |
+| W₁ of the spectrum | PoleFlow | StochSK | MaxEnt |
 |---|---|---|---|
 | exact lattice spectra, β = 8 | **0.076** | 0.254 | 0.327 |
 | exactly diagonalised line spectra, β = 8 | **0.234** | 0.344 | 0.363 |
@@ -67,7 +67,7 @@ At relative error bars of 10⁻³, next to the solvers of
 | ACT100, narrow peaks, β = 20 | **0.142** | 0.157 | 0.336 |
 | time per test at β = 8 | 17 to 68 s | 13 to 20 min | 1 to 3 s |
 
-On lattice spectra poleflow has the lower error on 19 or 20 of 20 spectra
+On lattice spectra PoleFlow has the lower error on 19 or 20 of 20 spectra
 against both methods, at every setting judged. The error of the weight in the
 windows the data resolve is 2.5 to 3.5 times lower than that of MaxEnt in all
 four rows. It is half that of StochSK on the lattice and line spectra and
@@ -84,10 +84,11 @@ times more accurate. These and the other limits are measured in
 ## Setup
 
 ```bash
-pip install "poleflow[plot] @ git+https://github.com/george-issa/poleflow"
+pip install "poleflow[plot]"
 ```
 
-or from a clone, with the tests:
+`[plot]` adds matplotlib for the figure of the report. From a clone, with the
+tests:
 
 ```bash
 git clone https://github.com/george-issa/poleflow && cd poleflow
@@ -177,7 +178,7 @@ and the options: `--discrete` for atoms, molecules and finite clusters,
 
 ### Checkpoint
 
-The trained model has the name of the package, poleflow. Its checkpoint is
+The trained model has the name of the package, PoleFlow. Its checkpoint is
 not published yet and will come with the paper, so the commands above cannot
 be run from a fresh clone today. Every number here is from that checkpoint.
 
@@ -264,6 +265,7 @@ poleflow/
 ├── scripts/acflow/           # ACFlow's solvers on the same data (Julia)
 ├── scripts/dqmc/             # DQMC runs of exactly solvable clusters (Julia) and their judges
 ├── scripts/figures/          # draws figures/
+├── scripts/release/          # the README of the package on PyPI
 ├── figures/                  # reconstructions next to established methods, and the two summaries
 ├── docs/                     # USAGE, RESULTS, LIMITS, DESIGN, TRAINING (the record), FLOW_VS_VAE
 └── tests/

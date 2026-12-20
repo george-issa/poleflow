@@ -200,7 +200,7 @@ residues in `residues_re` can be negative.
 
 ## Checkpoint
 
-The trained model has the name of the package, poleflow. Its checkpoint is
+The trained model has the name of the package, PoleFlow. Its checkpoint is
 not published yet and will come with the paper, so the commands above cannot
 be run from a fresh clone today. Every number in the README and in
 [RESULTS.md](RESULTS.md) is from that checkpoint, which the record in

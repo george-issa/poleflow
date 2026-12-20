@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore")
 import numpy as np
 
 SOLVERS = ("MaxEnt", "StochAC", "StochSK")
-NAMES = {"poleflow": "poleflow", "MaxEnt": "MaxEnt (ACFlow)", "StochAC": "StochAC (ACFlow)",
+NAMES = {"poleflow": "PoleFlow", "MaxEnt": "MaxEnt (ACFlow)", "StochAC": "StochAC (ACFlow)",
          "StochSK": "StochSK (ACFlow)"}
 COLORS = {"poleflow": "#2a78d6", "MaxEnt": "#b9b8b3", "StochAC": "#c8862a", "StochSK": "#8a5fb5"}
 KINDS = {"continuum": "lattice spectra", "discrete": "line spectra"}

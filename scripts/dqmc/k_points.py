@@ -209,7 +209,7 @@ def score(data, out):
 
 def fig(data, out):
     """The three figures, as PDF in the theme of `scripts/figures/reconstructions.py`: 6.75 in wide,
-    text set by LaTeX in Times, poleflow the thick blue line over its 90% band, SmoQyDEAC the thin
+    text set by LaTeX in Times, PoleFlow the thick blue line over its 90% band, SmoQyDEAC the thin
     orange line, MaxEnt the dashed green one."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "figures"))
     import matplotlib
@@ -281,7 +281,7 @@ def fig(data, out):
     # 2. the three methods as maps along the path; a momentum that is not there stays blank
     kk = list(range(1, n_momenta(data) + 1))
     blank = np.full(w.shape, np.nan)
-    maps = {"poleflow (mean)": np.stack([arrays[k]["mean"][m][st] if k in arrays else blank for k in kk])}
+    maps = {"PoleFlow (mean)": np.stack([arrays[k]["mean"][m][st] if k in arrays else blank for k in kk])}
     for key, title in (("deac", deac), ("anacont", stored)):
         sp = [others(data, out, k).get(key) for k in kk]
         if any(v is not None for v in sp):
@@ -311,7 +311,7 @@ def fig(data, out):
     mark = dict(marker="o", ms=2.2, mew=0)
     style = {"report": {**T.STYLE["this"], "lw": 1.3}, "deac": T.STYLE["stoch"], "anacont": T.STYLE["maxent"],
              "maxent": package}
-    label = {"report": "poleflow (median sample)", "deac": deac, "anacont": stored + ", as stored with the data",
+    label = {"report": "PoleFlow (median sample)", "deac": deac, "anacont": stored + ", as stored with the data",
              "maxent": stored + ", settings of this package"}
     fig_, (a0, a1, a2) = plt.subplots(1, 3, figsize=(T.WIDTH, 2.6))
     fig_.subplots_adjust(left=0.07, right=0.99, bottom=0.155, top=0.745, wspace=0.3)
@@ -330,9 +330,9 @@ def fig(data, out):
     order = [n for n in ("report", "deac", "anacont", "maxent") if n in shown]
     fig_.legend([Line2D([], [], **{q: v for q, v in style[n].items() if q != "zorder"}, **mark) for n in order],
                 [label[n] for n in order], loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.0))
-    pairs = (("report_deac", "poleflow to " + deac, {**T.STYLE["stoch"], "lw": 1.1}),
-             ("report_anacont", "poleflow to MaxEnt, stored", T.STYLE["maxent"]),
-             ("report_maxent", "poleflow to MaxEnt, package", package),
+    pairs = (("report_deac", "PoleFlow to " + deac, {**T.STYLE["stoch"], "lw": 1.1}),
+             ("report_anacont", "PoleFlow to MaxEnt, stored", T.STYLE["maxent"]),
+             ("report_maxent", "PoleFlow to MaxEnt, package", package),
              ("anacont_deac", "MaxEnt, stored, to " + deac, dict(color=T.INK, lw=0.8, ls=(0, (3, 1, 1, 1)))))
     for key, lab_, sty in pairs:
         v = np.array([rows[k]["w1"].get(key, np.nan) for k in kk], float)

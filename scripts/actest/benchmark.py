@@ -161,8 +161,8 @@ def fig(dirs):
             ax.set_xlim(lim)
             ax.set_ylim(lim)
             ax.set_xlabel("MaxEnt")
-            ax.set_ylabel("poleflow (posterior mean)")
-            ax.set_title(f"{lab}\nerror bar {r['noise']:g}, {r['n_tau']} time points; below the line: poleflow closer",
+            ax.set_ylabel("PoleFlow (posterior mean)")
+            ax.set_title(f"{lab}\nerror bar {r['noise']:g}, {r['n_tau']} time points; below the line: PoleFlow closer",
                          fontsize=9.5)
             ax.legend(frameon=False, fontsize=8.5)
             for s_ in ("top", "right"):

@@ -32,7 +32,7 @@ MUTED, RULE, SHADE = "#666666", "#d9d9d9", "#f3f3f3"
 DARK, LIGHT = "#1a5fb0", "#8fbdf0"
 MARK = {"this": dict(marker="o", color=T.BLUE), "stoch": dict(marker="s", color=T.ORANGE),
         "maxent": dict(marker="^", color=T.AQUA)}
-NAMES = {"this": "poleflow", "stoch": "StochSK (ACFlow)", "maxent": "MaxEnt (ACFlow)"}
+NAMES = {"this": "PoleFlow", "stoch": "StochSK (ACFlow)", "maxent": "MaxEnt (ACFlow)"}
 
 
 def accuracy(act_1e3, act_1e4, exact_1e3, exact_1e4, out):

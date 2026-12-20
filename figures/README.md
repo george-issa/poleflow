@@ -14,7 +14,7 @@ stated levels.
 ![Error and time per test next to StochSK and MaxEnt of ACFlow](accuracy.png)
 
 [`accuracy.pdf`](accuracy.pdf): the error W₁ of the spectrum, the error of the weight in the windows
-the data resolve, and the time per test, for poleflow, StochSK and MaxEnt of ACFlow on the same
+the data resolve, and the time per test, for PoleFlow, StochSK and MaxEnt of ACFlow on the same
 data. ACT100 is at β = 20, the exact spectra at β = 8.
 
 Both are drawn by `scripts/figures/summary.py` from the stored results of the judges. The tables
@@ -22,7 +22,7 @@ behind them are in [`docs/RESULTS.md`](../docs/RESULTS.md).
 
 ## Reconstructions
 
-In all four the blue curve is the mean of the samples of poleflow and the blue band holds 90% of
+In all four the blue curve is the mean of the samples of PoleFlow and the blue band holds 90% of
 them. No spectrum was picked by its result: each figure shows fixed families or every case of its
 run.
 
@@ -47,7 +47,7 @@ report: that is the weight in the windows the data resolve, which the tables of
 than the data resolve) the exact curve leaves the band.
 
 One theme: 6.75 in wide (the text width of a two-column conference page), text set by LaTeX in
-Times, fonts embedded as Type 1; poleflow is the thick blue line, the exact answer is black, a
+Times, fonts embedded as Type 1; PoleFlow is the thick blue line, the exact answer is black, a
 stochastic method (StochSK, SmoQyDEAC) the thin orange line, MaxEnt the dashed green one.
 
 All four are drawn by `scripts/figures/reconstructions.py` from the stored results of the judges;
