@@ -2970,6 +2970,79 @@ is.  With edges chosen by the user on the DQMC dimer (−3, −1, 1, 3) the 90%
 interval held 3 of 5 windows, the centre one missed by 0.010; the run carries
 the warning about its bins and the range from the data alone held all five.
 
+(lvi) **Training from a pool of stored labels** (2026-12-21 and 2026-12-22).
+*Why.*  Building a batch took 134 of the 194 ms of a training step on the
+laptop's GPU (`out/step3/timing/on_the_fly_2k.pt.run.json`): the labels were
+drawn, diagonalised and checked for positivity on one CPU core at every step.
+A larger model on a faster GPU would have waited for its data.
+
+*What was built.*  `scripts/train/build_label_pool.py` stores the labels once:
+4,000,000 pole motifs, 1,000,000 exact models and 10,984 entries of the bank
+over the ten temperatures, with 5% more of each kind held out of training
+(18 minutes, 1.3 GB).  `train_flow.py --pool` draws from it and computes the
+spectrum, G(τ) and the noise on the device.  A batch takes 10 ms, a step
+68 ms (`pool_2k.pt.run.json`), and a full training of 60,000 steps 73 minutes
+at 72 ms per step.  The wall time of the short pool run (459 s) is not
+explained by its steps (136 s) and is not used.
+
+*Same distribution.*  Nine quantities of the spectra and of G(τ) at each of the
+ten temperatures, 25,600 spectra per source, by the Kolmogorov–Smirnov test:
+the generator against the pool gives p < 0.05 in 4 of 90 tests and a largest
+distance of 0.053; the generator against itself with another seed gives 5 of
+90 and 0.049.  The shares of the four kinds of label agree within 0.004
+(`out/step3/pool/results/pool_vs_generator.txt`).
+
+*What went wrong first.*  The first model from the pool, `F3Pfit_60k_s1`,
+looked worse: a loss of 0.1811 against 0.1733 to 0.1735 for the three seeds of
+the published recipe.  The loss is measured in standardised coordinates, and
+the recipe fits that standardisation on the first 8 batches of a run.  Another
+path of the data gives other batches, so another unit of the loss.  The losses
+of two runs with different standardisations cannot be compared, and this one
+says nothing about the quality of the model.  With a pool the standardisation
+is now fitted on the pool, 8192 labels per temperature, so models of every
+size share it; `--coords-from` copies it from a checkpoint.  The run record of
+this model carries the name and the output path of the next one, because the
+files were renamed after the training.
+
+*Like for like.*  `F3P_60k_s1` is trained from the pool with the
+standardisation of `F3L_60k_s1`.  On the same batches and the same draws of
+the noise (200 batches of 128, one standard error 0.0015;
+`out/step3/pool/results/loss_same_batches.txt`):
+
+| model | labels | loss, generator | loss, pool held out |
+|---|---|---|---|
+| `F3L_60k_s1` | on the fly | 0.1733 | 0.1774 |
+| `F3L_60k_s2` | on the fly | 0.1735 | 0.1765 |
+| `F3L_60k_s3` | on the fly | 0.1734 | 0.1767 |
+| `F3P_60k_s1` | pool | 0.1728 | 0.1780 |
+
+Only the pool model is held out of the last column: the others saw all the
+entries of the bank.  Calibration on draws of the prior agrees: samples of the
+flow 0.709 / 0.966 against 0.708 / 0.963, after the fit 0.577 / 0.922 against
+0.568 / 0.921, median error of a weight 0.040 against 0.043 (2304 and 2016
+truths).
+
+*Gates, not finished.*  Of the eight stages, three are done, each against
+`F3L_60k_s1` with the same fit.  ACT100: W₁ 0.074 / 0.135 at error bars of 1e-3
+and 0.039 / 0.062 at 1e-4 (Gaussian / narrow peaks) against 0.080 / 0.142 and
+0.038 / 0.061.  Basic spectra: W₁ within 15% on each of the 28 rows; three
+Gaussians at β = 8 and 1e-4 go from 0.90 to 1.03 of MaxEnt's error, inside the
+interval of both; one and two Gaussians there stay behind MaxEnt (1.84 and
+1.64 times its error).  Bands of 4 to 512 lines: W₁ within 0.01, coverage
+different in both directions.  The recipe stays on the fly until the other
+five are read.
+
+(lvii) **Where a report spends its time** (2026-12-22).  Both bundled DQMC
+runs, 200 samples, under a profiler.  The machine was loaded by the gates and
+the output was not kept, so these are shares to be measured again, not times.
+The least-squares fit of the samples is 71 to 76% of a report and the network
+3 to 5%.  One function, `PoleGreens.jacobian`, is 44 to 51%, called 700 to
+1000 times.  About 60% of the processor time of the judges was system time,
+which points to the large arrays the function allocates at every call; that
+cause is not tested.  The kernel has numerical rank 37 to 53, and the product
+through its factors was 2.6 to 4 times faster with a relative difference of
+1e-15.  Nothing is changed yet.
+
 **Gates for calling it shippable**, and where seed 1 stands (2026-11-25,
 after (xxiv)):
 (1) known-answer W₁ at or below MaxEnt on every family — *met on the ten
@@ -3848,3 +3921,5 @@ DESIGN.md):
 - MPM/AAA as a noisy-bin engine — four falsified iterations; it is a
   noiseless validation engine and a label generator only.
 - Warm-starting across distribution widths — see §2.
+- Comparing the losses of runs whose token coordinates were standardised on
+  different batches — the unit differs, not the model ((lvi)).
