@@ -2,6 +2,13 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "PoleFlow: analytic continuation of imaginary-time Green's functions with tested error bars"
+abstract: >-
+  PoleFlow continues imaginary-time Green's functions from quantum Monte Carlo
+  to real-frequency spectral functions. A flow model trained by flow matching
+  draws spectra as sets of poles given the measured data, each is fitted to
+  the data by least squares, and the report states the spectral weight in the
+  frequency windows the data resolve, with intervals that were tested against
+  exact answers, next to the range of that weight allowed by the data alone.
 authors:
   - family-names: Issa
     given-names: George
