@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- A pool of training labels, built once by `scripts/train/build_label_pool.py`:
+  the pole motifs and the exactly diagonalised models that training drew at
+  every step, beside the entries of the bank, with a share of each kept out of
+  training. `train_flow.py --pool` indexes it and computes the spectrum,
+  G(τ) and the noise on the training device. Building a batch took two thirds
+  of a training step and takes a sixth with the pool. The pool records the
+  code version, the seed, the settings and the checksum of the bank.
+- With a pool, the standardisation of the token coordinates is fitted on the
+  pool, evenly over the temperatures. It no longer depends on which 8 batches
+  a run draws first, so models of every size trained from one pool share it
+  and their losses can be compared. `train_flow.py --coords-from` takes it
+  from an existing checkpoint.
+- Every training run writes `<checkpoint>.run.json`: the arguments, the
+  number of parameters, the device, the evaluation losses, the wall time and
+  the time of a step, split into building the batch and the model.
+- `CITATION.cff` has an abstract.
 - The README opens with what the package does, why to use it and a quick
   start, then the figure of a report read panel by panel. The layout of the
   repository and the tests are in `CONTRIBUTING.md`.

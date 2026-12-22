@@ -407,7 +407,8 @@ class PolePriorGenerator:
                 self._quad_cache.pop(next(iter(self._quad_cache)))
         return q
 
-    def batch(self, batch_size: int, rng: torch.Generator) -> TrainingBatch:
+    def _grid(self) -> tuple[float, torch.Tensor, SpectralQuadrature]:
+        """The temperature, the time grid and the quadrature of one batch."""
         if self.beta_choices is not None:
             beta = self.beta_choices[self._i(len(self.beta_choices))]
         else:
@@ -417,7 +418,32 @@ class PolePriorGenerator:
         n_tau = max(min(int(round(beta / dtau)) + 1, self.max_ntau), 9)
         x = torch.linspace(0.0, 1.0, n_tau, device=self.device,
                            dtype=self.dtype)
-        quad = self.quadrature(beta)
+        return beta, x, self.quadrature(beta)
+
+    def _finish(self, G_clean: torch.Tensor, A_true: torch.Tensor, x: torch.Tensor, beta: float,
+                quad: SpectralQuadrature, lab: dict, family: list[str], rng: torch.Generator,
+                **meta) -> TrainingBatch:
+        """Two noise draws on the clean data, and the batch."""
+        model = NoiseModel.sample(self._cpu_rng,
+                                  scale_range=self.noise_scale_range,
+                                  xi_range=self.noise_xi_range)
+        kind = "exp" if float(torch.rand((), generator=self._cpu_rng)) < 0.5 \
+            else "gauss"
+        noise1, sigma, R = sample_correlated_noise(G_clean, x, model, rng,
+                                                   kind=kind)
+        noise2, _, _ = sample_correlated_noise(G_clean, x, model, rng,
+                                               kind=kind)
+        return TrainingBatch(
+            G=G_clean + noise1, G_alt=G_clean + noise2, G_clean=G_clean,
+            sigma=sigma, inv_sqrt_R=whitener(R), x=x, beta=beta,
+            A_true=A_true, quad=quad,
+            family=family,
+            poles_true=lab,
+            meta={"noise": model, "correlation": kind, "pole_labeled": True, **meta},
+        )
+
+    def batch(self, batch_size: int, rng: torch.Generator) -> TrainingBatch:
+        beta, x, quad = self._grid()
 
         P = self.P_max
         lab = {k: torch.zeros(batch_size, P) for k in ("eps", "gamma", "a", "b")}
@@ -479,21 +505,4 @@ class PolePriorGenerator:
                 G_clean[i] = (w.unsqueeze(-1) * fermi_kernel(x.reshape(1, -1).to(G_clean.dtype),
                                                              (beta * e).reshape(-1, 1))).sum(0)
 
-        model = NoiseModel.sample(self._cpu_rng,
-                                  scale_range=self.noise_scale_range,
-                                  xi_range=self.noise_xi_range)
-        kind = "exp" if float(torch.rand((), generator=self._cpu_rng)) < 0.5 \
-            else "gauss"
-        noise1, sigma, R = sample_correlated_noise(G_clean, x, model, rng,
-                                                   kind=kind)
-        noise2, _, _ = sample_correlated_noise(G_clean, x, model, rng,
-                                               kind=kind)
-        return TrainingBatch(
-            G=G_clean + noise1, G_alt=G_clean + noise2, G_clean=G_clean,
-            sigma=sigma, inv_sqrt_R=whitener(R), x=x, beta=beta,
-            A_true=A_true, quad=quad,
-            family=family,
-            poles_true=lab,
-            meta={"noise": model, "correlation": kind, "pole_labeled": True,
-                  "n_smooth": len(smooth)},
-        )
+        return self._finish(G_clean, A_true, x, beta, quad, lab, family, rng, n_smooth=len(smooth))
