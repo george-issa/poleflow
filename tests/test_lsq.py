@@ -74,3 +74,36 @@ def test_lm_budget_stop_and_frozen_coordinates():
     live = torch.tensor([[1.0, 0.0]] * 3, dtype=DD)
     u, _, _ = lm_solve(fun, u0, max_iter=30, live=live)
     assert torch.equal(u[:, 1], u0[:, 1]) and not torch.allclose(u[:, 0], u0[:, 0])
+
+
+def test_lm_on_the_rows_still_being_fitted_gives_the_same_answer():
+    fun, true = _exp_problem()
+    calls = []
+
+    def sub(u, jac, rows):
+        calls.append(rows.numel())
+        full = torch.ones(3, 2, dtype=DD)
+        full[rows] = u
+        r, J = fun(full, jac)
+        return r[rows], None if J is None else J[rows]
+    u0 = torch.ones(3, 2, dtype=DD)
+    u0[0] = true[0]                                         # this row has nothing left to do
+    u, F, info = lm_solve(fun, u0, max_iter=60)
+    v, H, info2 = lm_solve(sub, u0, max_iter=60, subset=True)
+    assert torch.equal(u, v) and torch.equal(F, H) and torch.equal(info.iterations, info2.iterations)
+    assert min(calls) < 3                                   # finished rows are left out
+
+
+def test_the_kernel_factors_change_nothing():
+    torch.manual_seed(2)
+    for beta, L in ((1.0, 11), (20.0, 401)):
+        fwd = PoleGreens(SpectralQuadrature.for_beta(beta, dtype=DD))
+        x = torch.linspace(0, 1, L, dtype=DD)
+        ps = PoleSet(torch.randn(4, 6, dtype=DD) * 4 * beta, 0.4 + torch.rand(4, 6, dtype=DD),
+                     torch.rand(4, 6, dtype=DD), 0.2 * torch.randn(4, 6, dtype=DD))
+        f = fwd.kernel_factors(x)
+        G, dG = fwd.jacobian(ps, x)
+        G2, dG2 = fwd.jacobian(ps, x, factors=f)
+        assert f[1].shape[0] <= min(L, 120)
+        assert float((G - G2).abs().max()) < 1e-12 and float((fwd.values(ps, x, f) - fwd(ps, x)).abs().max()) < 1e-12
+        assert float((dG - dG2).abs().max()) < 1e-11

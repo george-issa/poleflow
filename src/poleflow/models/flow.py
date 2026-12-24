@@ -598,7 +598,7 @@ def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch
     quad = SpectralQuadrature.for_beta(beta, gamma_min=flow.coords.gamma_min, dtype=dd).to(z0.device)
     fwd = PoleGreens(quad)
     x = x_fit.to(dd)
-    K = fwd.kernel_matrix(x)
+    factors = fwd.kernel_factors(x)
     Wd = W.to(dd)
     nu_max = flow.nu_max(beta)
     root = math.sqrt(float(lam))
@@ -625,42 +625,46 @@ def _refine_lm(flow: FlowPosterior | LoweredFloor, z0: torch.Tensor, norm: torch
         live = live.reshape(n, -1)
         tether_jac = root * torch.diag_embed(live)
 
-        def fun(uf, jac, fac):
-            u = uf.reshape(n, P, 4)
-            rt = root * (keep * (u - u0)).reshape(n, -1)
+        def fun(uf, jac, fac, rows):
+            m = rows.numel()
+            u, u_, kp, pr = uf.reshape(m, P, 4), u0[rows], keep[rows], pres[rows]
+            nr, tg, sg = nrm[rows], tgt[rows], sig[rows] * fac[rows]
+            l_ = None if ln is None else ln[rows]
+            rt = root * (kp * (u - u_)).reshape(m, -1)
             if not jac:
                 with torch.no_grad():
-                    ps = flow.coords.decode(torch.cat([u, pres], -1), norm=nrm, nu_max=nu_max, lines=ln)
-                    rd = ((fwd(ps, x, kernel_matrix=K) - tgt) / (sig * fac)) @ Wd.T
+                    ps = flow.coords.decode(torch.cat([u, pr], -1), norm=nr, nu_max=nu_max, lines=l_)
+                    rd = ((fwd.values(ps, x, factors) - tg) / sg) @ Wd.T
                     if tol is not None:
-                        rt = torch.cat([rt, (negative_weight(ps) / nrm / tol).unsqueeze(-1)], -1)
+                        rt = torch.cat([rt, (negative_weight(ps) / nr / tol).unsqueeze(-1)], -1)
                 return torch.cat([rd, rt], -1), None
             with torch.enable_grad():
                 ug = u.detach().requires_grad_(True)
-                ps = flow.coords.decode(torch.cat([ug, pres], -1), norm=nrm, nu_max=nu_max, lines=ln)
-                th = torch.stack([ps.eps, ps.gamma, ps.a, ps.b], -1).reshape(n, -1)
+                ps = flow.coords.decode(torch.cat([ug, pr], -1), norm=nr, nu_max=nu_max, lines=l_)
+                th = torch.stack([ps.eps, ps.gamma, ps.a, ps.b], -1).reshape(m, -1)
                 Jt = rowwise_jacobian(th, ug)                       # (n, 4P, 4P)
                 if tol is not None:
-                    rn = negative_weight(ps) / nrm / tol
+                    rn = negative_weight(ps) / nr / tol
                     (Jn,) = torch.autograd.grad(rn.sum(), ug)
-            # with lines, the quadrature is done for the present poles that are not lines only
-            G, dG = fwd.jacobian(ps.detach(), x, K, active=None if ln is None else present & ~ln)
-            rd = ((G - tgt) / (sig * fac)) @ Wd.T
-            Jd = Wd @ ((dG.reshape(n, -1, 4 * P) @ Jt) / (sig * fac).unsqueeze(-1))
+            # the quadrature is done for the present poles that are not lines only
+            G, dG = fwd.jacobian(ps.detach(), x, active=present[rows], factors=factors)
+            rd = ((G - tg) / sg) @ Wd.T
+            Jd = Wd @ ((dG.reshape(m, -1, 4 * P) @ Jt) / sg.unsqueeze(-1))
             if tol is not None:
                 return (torch.cat([rd, rt, rn.detach().unsqueeze(-1)], -1),
-                        torch.cat([Jd, tether_jac, Jn.reshape(n, 1, -1)], 1))
-            return torch.cat([rd, rt], -1), torch.cat([Jd, tether_jac], 1)
+                        torch.cat([Jd, tether_jac[rows], Jn.reshape(m, 1, -1)], 1))
+            return torch.cat([rd, rt], -1), torch.cat([Jd, tether_jac[rows]], 1)
 
         u = u0.reshape(n, -1)
         if start is not None:
             st = start[rows].to(dd)
             for k in range(int(stages)):
                 fac = st ** (1.0 - k / stages)
-                u, _, _ = lm_solve(lambda uf, jac: fun(uf, jac, fac), u,
-                                   max_iter=stage_iters, live=live)
+                u, _, _ = lm_solve(lambda uf, jac, k_: fun(uf, jac, fac, k_), u,
+                                   max_iter=stage_iters, live=live, subset=True)
         one = torch.ones(n, 1, dtype=dd, device=z0.device)
-        u, _, _ = lm_solve(lambda uf, jac: fun(uf, jac, one), u, max_iter=iters, live=live)
+        u, _, _ = lm_solve(lambda uf, jac, k_: fun(uf, jac, one, k_), u, max_iter=iters, live=live,
+                           subset=True)
         out[rows] = u.reshape(n, P, 4)
     return out
 

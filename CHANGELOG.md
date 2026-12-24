@@ -17,6 +17,11 @@
 - Every training run writes `<checkpoint>.run.json`: the arguments, the
   number of parameters, the device, the evaluation losses, the wall time and
   the time of a step, split into building the batch and the model.
+- A report takes about half the time: 1.8 and 2.2 times faster on the two
+  bundled DQMC runs, 1.3 times on a cold run where most of the time goes into
+  the range from the data alone. The fit integrates its derivatives in small blocks
+  through a low-rank form of the kernel and leaves out samples that have
+  finished. What it minimises is unchanged; answers agree to rounding.
 - `CITATION.cff` has an abstract.
 - The README opens with what the package does, why to use it and a quick
   start, then the figure of a report read panel by panel. The layout of the

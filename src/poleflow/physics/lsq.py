@@ -83,6 +83,7 @@ def lm_solve(
     mu0: float = 1e-2,
     ftol: float = 1e-8,
     patience: int = 3,
+    subset: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, LMInfo]:
     r"""Minimise :math:`\tfrac12\lVert r(u)\rVert^2` independently for each row.
 
@@ -105,6 +106,10 @@ def lm_solve(
         each lowering its objective by less than ``ftol`` (relative), or after
         twelve consecutive rejected steps (the damping has grown by 4^12 and
         even a heavily damped step no longer lowers the objective).
+    subset
+        ``fun`` takes a third argument, the indices of the rows it is given,
+        and is called only for rows that are still being fitted; the
+        derivative only where the last step was kept.
 
     Returns
     -------
@@ -114,45 +119,52 @@ def lm_solve(
     u = u0.detach().clone()
     N, n = u.shape
     live = torch.ones_like(u) if live is None else live.to(u.dtype)
-    dead = torch.diag_embed(1.0 - live)
     mu = torch.full((N,), float(mu0), dtype=u.dtype, device=u.device)
     status = torch.zeros(N, dtype=torch.long, device=u.device)
     iters = torch.zeros(N, dtype=torch.long, device=u.device)
     small = torch.zeros(N, dtype=torch.long, device=u.device)
     rejected = torch.zeros(N, dtype=torch.long, device=u.device)
 
-    r, J = fun(u, True)
+    def at(rows, v, jac):
+        if subset:
+            return fun(v, jac, rows)
+        full = u.clone()
+        full[rows] = v
+        rr, JJ = fun(full, jac)
+        return rr[rows], None if JJ is None else JJ[rows]
+
+    r, J = at(torch.arange(N, device=u.device), u, True)
     F = 0.5 * (r * r).sum(-1)
     history = [F.clone()]
     if stop is not None:
         status[stop(u, r)] = STOPPED
-    active = status == BUDGET
     for _ in range(int(max_iter)):
-        if not bool(active.any()):
+        rows = torch.nonzero(status == BUDGET).flatten()
+        if not rows.numel():
             break
-        A = J.transpose(1, 2) @ J
-        g = (J.transpose(1, 2) @ r.unsqueeze(-1)).squeeze(-1) * live
-        scale = torch.diagonal(A, dim1=1, dim2=2).clamp_min(1e-12) * live
-        step = torch.linalg.solve(A * live.unsqueeze(1) * live.unsqueeze(2)
-                                  + mu.reshape(-1, 1, 1) * torch.diag_embed(scale) + dead,
+        Jr, lv = J[rows], live[rows]
+        A = Jr.transpose(1, 2) @ Jr
+        g = (Jr.transpose(1, 2) @ r[rows].unsqueeze(-1)).squeeze(-1) * lv
+        scale = torch.diagonal(A, dim1=1, dim2=2).clamp_min(1e-12) * lv
+        step = torch.linalg.solve(A * lv.unsqueeze(1) * lv.unsqueeze(2)
+                                  + torch.diag_embed(mu[rows].unsqueeze(-1) * scale + 1.0 - lv),
                                   -g.unsqueeze(-1)).squeeze(-1)
-        step = torch.where(active.unsqueeze(-1), step, torch.zeros_like(step))
-        un = u + step
-        r2, _ = fun(un, False)
+        un = u[rows] + step
+        r2, _ = at(rows, un, False)
         F2 = 0.5 * (r2 * r2).sum(-1)
-        ok = active & torch.isfinite(F2) & (F2 < F)
-        rel = (F - F2) / F.clamp_min(1e-300)
-        u = torch.where(ok.unsqueeze(-1), un, u)
-        small = torch.where(ok & (rel < ftol), small + 1,
-                            torch.where(ok, torch.zeros_like(small), small))
-        rejected = torch.where(ok, torch.zeros_like(rejected), rejected + active.long())
-        mu = torch.where(ok, mu / 3.0, mu * 4.0).clamp(1e-6, 1e12)
-        iters += active.long()
-        status[active & ((small >= patience) | (rejected >= 12))] = STATIONARY
-        r, J = fun(u, True)
-        F = 0.5 * (r * r).sum(-1)
+        ok = torch.isfinite(F2) & (F2 < F[rows])
+        gain = ok & ((F[rows] - F2) / F[rows].clamp_min(1e-300) < ftol)
+        small[rows] = torch.where(gain, small[rows] + 1, torch.where(ok, 0, small[rows]))
+        rejected[rows] = torch.where(ok, 0, rejected[rows] + 1)
+        mu[rows] = torch.where(ok, mu[rows] / 3.0, mu[rows] * 4.0).clamp(1e-6, 1e12)
+        iters[rows] += 1
+        status[rows[(small[rows] >= patience) | (rejected[rows] >= 12)]] = STATIONARY
+        kept = rows[ok]
+        u[kept], r[kept], F[kept] = un[ok], r2[ok], F2[ok]
         history.append(F.clone())
         if stop is not None:
             status[(status == BUDGET) & stop(u, r)] = STOPPED
-        active = status == BUDGET
+        moved = kept[status[kept] == BUDGET]
+        if moved.numel():
+            r[moved], J[moved] = at(moved, u[moved], True)
     return u, F, LMInfo(iterations=iters, status=status, history=history)

@@ -82,6 +82,9 @@ __all__ = [
     "matsubara_from_tau",
 ]
 
+#: Numbers per array in one block of the Jacobian: small enough to stay in the cache.
+JACOBIAN_BLOCK = 2 ** 18
+
 
 class SpectralQuadrature(nn.Module):
     r"""Fixed nodes and weights for :math:`\int_{-\infty}^{\infty} f(\nu)\,d\nu`.
@@ -294,6 +297,7 @@ class PoleGreens(nn.Module):
         x: torch.Tensor,
         kernel_matrix: torch.Tensor | None = None,
         active: torch.Tensor | None = None,
+        factors: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         r""":math:`G(x)` and its exact derivative with respect to every pole parameter.
 
@@ -324,6 +328,15 @@ class PoleGreens(nn.Module):
         gets zero derivatives, lines keeping their exact ones.  A fit that
         moves three poles of twelve pays for three.
 
+        ``factors`` is the kernel from :meth:`kernel_factors`, for a caller
+        that evaluates many times on one time grid.
+
+        With :math:`p = \delta/D` and :math:`q = \gamma_p/D` the four
+        derivatives are combinations of :math:`p`, :math:`q`, :math:`p^2-q^2`
+        and :math:`2pq` with coefficients that do not depend on
+        :math:`\nu`, so only these four are integrated, a block of poles at
+        a time in memory that is used again.
+
         Returns
         -------
         (G, dG)
@@ -334,45 +347,87 @@ class PoleGreens(nn.Module):
             dt = poles.eps.dtype
             x = x.reshape(-1).to(dt)
             line = poles.gamma == 0
-            if bool(line.any()) or active is not None:
-                B, P = poles.eps.shape
-                zero = torch.zeros_like(poles.a)
-                # the quadrature, for the poles that need it, moved to the front of each row
-                on = ~line if active is None else (active & ~line)
-                n_on = int(on.sum(-1).max())
-                dG = torch.zeros(B, x.numel(), P, 4, dtype=dt, device=poles.eps.device)
-                G = torch.zeros(B, x.numel(), dtype=dt, device=poles.eps.device)
-                if n_on:
-                    order = torch.argsort((~on).to(torch.uint8), dim=-1, stable=True)[:, :n_on]
-                    m = torch.gather(on, 1, order)
-                    pick = lambda t, fill: torch.where(m, torch.gather(t, 1, order),
-                                                       torch.full_like(t[:, :n_on], fill))
-                    G, d_on = self.jacobian(PoleSet(pick(poles.eps, 0.0), pick(poles.gamma, 1.0),
-                                                    pick(poles.a, 0.0), pick(poles.b, 0.0)), x, kernel_matrix)
-                    d_on = d_on * m.reshape(B, 1, n_on, 1).to(dt)
-                    dG.scatter_(2, order.reshape(B, 1, n_on, 1).expand(B, x.numel(), n_on, 4), d_on)
-                if bool(line.any()):
-                    Kl = fermi_kernel(x.reshape(1, 1, -1), poles.eps.unsqueeze(-1))      # (B, P, L)
-                    al = torch.where(line, poles.a, zero).unsqueeze(-1)
-                    dl = torch.stack([al * Kl * (torch.sigmoid(-poles.eps).unsqueeze(-1) - x.reshape(1, 1, -1)),
-                                      torch.zeros_like(Kl), Kl, torch.zeros_like(Kl)], -1).permute(0, 2, 1, 3)
-                    G, dG = G + (al * Kl).sum(1), torch.where(line.reshape(B, 1, -1, 1), dl, dG)
-                return G, dG
-            K = self.kernel_matrix(x) if kernel_matrix is None else kernel_matrix.to(dt)
-            Kw = self.quad.weights.to(dt).unsqueeze(-1) * K               # (M, L)
-            eps, gam, a, b = (t.unsqueeze(-1) for t in
-                              (poles.eps, poles.gamma, poles.a, poles.b))  # (B, P, 1)
-            d = self.quad.nodes.to(dt).reshape(1, 1, -1) - eps            # (B, P, M)
-            den = d * d + gam * gam
-            num = a * gam - b * d
-            G = ((num / den).sum(1) / math.pi) @ Kw
-            dA = torch.stack([b / den + 2.0 * num * d / den ** 2,
-                              a / den - 2.0 * num * gam / den ** 2,
-                              gam / den,
-                              -d / den], 2) / math.pi                     # (B, P, 4, M)
             B, P = poles.eps.shape
-            dG = (dA.reshape(B, P * 4, -1) @ Kw).reshape(B, P, 4, -1).permute(0, 3, 1, 2)
-        return G, dG
+            on = ~line if active is None else (active & ~line)
+            left, right = self._factors(x, kernel_matrix, factors, dt)
+            row, col = torch.nonzero(on, as_tuple=True)
+            G = torch.zeros(B, x.numel(), dtype=dt, device=poles.eps.device)
+            dG = torch.zeros(B, P, 4, x.numel(), dtype=dt, device=poles.eps.device)
+            if row.numel():
+                a, b = poles.a[row, col].unsqueeze(-1), poles.b[row, col].unsqueeze(-1)
+                p, q, s, t = self._pole_integrals(poles.eps[row, col], poles.gamma[row, col], left, right, True)
+                G.index_add_(0, row, a * q - b * p)
+                dG[row, col] = torch.stack([a * t - b * s, a * s + b * t, q, -p], 1)
+            if bool(line.any()):
+                r, c = torch.nonzero(line, as_tuple=True)
+                e, al = poles.eps[r, c].unsqueeze(-1), poles.a[r, c].unsqueeze(-1)
+                Kl = fermi_kernel(x.unsqueeze(0), e)
+                G.index_add_(0, r, al * Kl)
+                dG[r, c, 0] = al * Kl * (torch.sigmoid(-e) - x.unsqueeze(0))
+                dG[r, c, 2] = Kl
+        return G, dG.permute(0, 3, 1, 2)
+
+    def kernel_factors(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        r"""The weighted kernel as a product ``(M, r) (r, L)``, exact to rounding.
+
+        The singular values of the kernel fall exponentially, so beyond a few
+        tens of them nothing is left in double precision.  A transform through
+        the factors costs ``r`` columns in place of ``L``.
+        """
+        K = self.kernel_matrix(x.reshape(-1)).double()
+        U, S, Vh = torch.linalg.svd(K, full_matrices=False)
+        r = int((S > torch.finfo(S.dtype).eps * S[0]).sum())
+        return self.quad.weights.double().unsqueeze(-1) * U[:, :r] * S[:r], Vh[:r]
+
+    def values(self, poles: PoleSet, x: torch.Tensor,
+               factors: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        """:meth:`forward` through :meth:`kernel_factors`, without a graph."""
+        with torch.no_grad():
+            dt = poles.eps.dtype
+            left, right = self._factors(x, None, factors, dt)
+            B = poles.eps.shape[0]
+            line = poles.gamma == 0
+            row, col = torch.nonzero(~line & ((poles.a != 0) | (poles.b != 0)), as_tuple=True)
+            G = torch.zeros(B, x.numel(), dtype=dt, device=poles.eps.device)
+            if row.numel():
+                p, q = self._pole_integrals(poles.eps[row, col], poles.gamma[row, col], left, right, False)
+                G.index_add_(0, row, poles.a[row, col].unsqueeze(-1) * q - poles.b[row, col].unsqueeze(-1) * p)
+            if bool(line.any()):
+                r, c = torch.nonzero(line, as_tuple=True)
+                G.index_add_(0, r, poles.a[r, c].unsqueeze(-1)
+                             * fermi_kernel(x.reshape(1, -1).to(dt), poles.eps[r, c].unsqueeze(-1)))
+        return G
+
+    def _factors(self, x, kernel_matrix, factors, dt):
+        if factors is not None:
+            return factors[0].to(dt), factors[1].to(dt)
+        K = self.kernel_matrix(x) if kernel_matrix is None else kernel_matrix.to(dt)
+        return self.quad.weights.to(dt).unsqueeze(-1) * K, None
+
+    def _pole_integrals(self, eps, gamma, left, right, second):
+        r"""Kernel transforms of :math:`p` and :math:`q` (and :math:`p^2-q^2`, :math:`2pq`) per pole, over pi."""
+        nodes = self.quad.nodes.to(eps.dtype)
+        n, M, k = eps.numel(), nodes.numel(), 4 if second else 2
+        out = eps.new_empty(k, n, left.shape[1])
+        size = max(1, min(n, int(JACOBIAN_BLOCK // M)))
+        work = eps.new_empty(k + 1, size, M)
+        for i in range(0, n, size):
+            e, g = eps[i:i + size].unsqueeze(-1), gamma[i:i + size].unsqueeze(-1)
+            m = e.shape[0]
+            p, q, den = work[0, :m], work[1, :m], work[-1, :m]
+            torch.sub(nodes, e, out=p)
+            torch.mul(p, p, out=den).add_(g * g).reciprocal_()
+            p.mul_(den)
+            torch.mul(den, g, out=q)
+            if second:
+                s, t = work[2, :m], work[3, :m]
+                torch.mul(p, q, out=t).mul_(2.0)
+                torch.mul(p, p, out=s).addcmul_(q, q, value=-1.0)
+            for j in range(k):
+                torch.matmul(work[j, :m], left, out=out[j, i:i + m])
+        if right is not None:
+            out = out @ right
+        return out / math.pi
 
     def forward_grouped(
         self,

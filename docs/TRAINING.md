@@ -3022,15 +3022,108 @@ flow 0.709 / 0.966 against 0.708 / 0.963, after the fit 0.577 / 0.922 against
 0.568 / 0.921, median error of a weight 0.040 against 0.043 (2304 and 2016
 truths).
 
-*Gates, not finished.*  Of the eight stages, three are done, each against
+*Gates.*  Each against
 `F3L_60k_s1` with the same fit.  ACT100: W₁ 0.074 / 0.135 at error bars of 1e-3
 and 0.039 / 0.062 at 1e-4 (Gaussian / narrow peaks) against 0.080 / 0.142 and
 0.038 / 0.061.  Basic spectra: W₁ within 15% on each of the 28 rows; three
 Gaussians at β = 8 and 1e-4 go from 0.90 to 1.03 of MaxEnt's error, inside the
 interval of both; one and two Gaussians there stay behind MaxEnt (1.84 and
 1.64 times its error).  Bands of 4 to 512 lines: W₁ within 0.01, coverage
-different in both directions.  The recipe stays on the fly until the other
-five are read.
+different in both directions.
+
+Lines at twelve settings: the error over all settings is 0.98 to 1.00 of the
+other model's (`out/compare_F3P_60k_s1.json`).  Windows as wide as the
+resolution, 1096 spectra: the 90% intervals hold the exact weight in 0.96 to
+0.99 of the windows by group, each within 0.01 of the other model.  DQMC
+clusters over 25 to 400 bins: the dimers agree (W₁ up to 5% larger when the
+lines are stated), the ring holds 0.75 of the sharp windows against 0.64
+(`out/dqmc/bin_count_F3P_60k_s1/pooled_vs_F3L_60k_s1_firm.txt`).  Gaussian
+bins: level or better.
+
+*Holstein dataset, worse.*  384 cells, W₁ to DEAC 0.279 against 0.291, but the
+samples miss the data (χ² above 3) in 75 cells against 62.  52 cells are missed
+by both.  They are cold and strongly coupled, with error bars near 1.5e-5;
+DEAC and MaxEnt do not fit them either.  In most cells missed by one model
+only, the other fits with 1 to 10 of its 64 samples, so chance was tested: the
+85 cells again with another seed of the samples
+(`out/dqmc/holstein_seeds/compare_draw10.txt`).  63 against 46 are missed, 24
+by the pool model only and 7 by the other only (sign test p = 0.003).  It is
+not the draw.  The other two trainings of the recipe on the fly were then put on
+the same cells and the same seed (`compare_models_draw10.txt`):
+
+| model | labels | cells missed, of 85 | against the pool model, sign test |
+|---|---|---|---|
+| `F3L_60k_s1` | on the fly | 46 | p = 0.003 |
+| `F3L_60k_s2` | on the fly | 51 | p = 0.017 |
+| `F3L_60k_s3` | on the fly | 56 | p = 0.23 |
+| `F3P_60k_s1` | pool | 63 | |
+
+One training from the pool does not separate the recipe from the training, so
+two more were made, with the settings of `F3P_60k_s1` and the seeds 2 and 3
+(65 minutes, and 127 with the fits of the first running beside it):
+
+| model | labels | cells missed, of 85 | samples accepted |
+|---|---|---|---|
+| `F3P_60k_s1` | pool | 63 | 0.066 |
+| `F3P_60k_s2` | pool | 50 | 0.086 |
+| `F3P_60k_s3` | pool | 48 | 0.084 |
+
+It is the training, not the pool.  The three from the pool miss 53.7 cells on
+average and the three on the fly 51.0 (difference 2.7 ± 5.5, Welch test
+p = 0.66).  `F3P_60k_s1` is worse than the two others from its own pool
+(p = 0.024 and 0.003).  The cells were chosen because `F3P_60k_s1` or
+`F3L_60k_s1` missed them, which counts against these two; without them the
+pool has 49.0 and the generator 53.5.  Three against three cannot exclude a
+difference of a few cells.
+
+22 cells are missed by all six models, 56 by some and 7 by none at this draw.
+A verdict on one training from cells near the limit is not a verdict on a
+recipe: a recipe is compared over three trainings from now on.
+`F3P_60k_s2` and `F3P_60k_s3` have not been through the gates.
+
+*The training data, compared in full* (2026-12-23).  The nine quantities above
+were read one at a time, on the CPU, with the generator of the day.  Four
+further tests (`out/step3/pool/results/`):
+
+- The generator has not changed.  The code of 25 November, before the training
+  of `F3L_60k_s1`, and today's give the same 200 batches bit for bit from the
+  training seed (`same_code.txt`).
+- Repeats.  The stream of indices of `F3P_60k_s1` was replayed (`repeats.txt`).
+  Its 7,680,000 draws hold 2,861,307 different labels: 2,314,219 motifs, 1.49
+  draws each, 536,104 exact models, 1.43 draws each, and 10,984 entries of the
+  bank, 315 draws each.  On the fly every motif and exact model is new, about
+  4.2 million, and the bank is repeated as often.  Noise and time grid are new
+  at every draw in both.
+- A classifier on the labels and G(τ), 100,000 examples per source at β = 12,
+  16 and 20, cannot tell motifs and exact models apart (area under the curve
+  0.494 to 0.505, one standard error 0.003).  On the bank it reaches 0.513 to
+  0.523: the pool holds out 562 of 11,546 entries, which would allow 0.525
+  (`near_cells.txt`, `split_*.txt`).
+- Near the 85 difficult Holstein cells both sources have the same number of
+  examples (992 against 999 and 977 in the closest 1%), and the entries held
+  out are not closer than the others (5.0% of the 20 closest, 4.9% of the
+  bank; `held_near.txt`).
+
+The difference that is left is the repeats and the 562 entries.  The three
+trainings from the pool show no loss from them on the difficult cells.
+
+*Found on the way, in both sources.*  G(τ) is computed in single precision on
+the GPU.  The error is 4e-7 in the median and up to 3.5e-5 for rare labels,
+above the smallest error bar of the training, 1e-5 (`device_path.txt`).
+The closest of 100,000 examples is 5.6e-4 away from a difficult cell (root
+mean square, median over the cells), whose error bars are about 1.5e-5.
+
+*What went wrong in the gates.*  The Holstein gate failed at its start: the
+link to `Data` was missing after the move of the repository.  The range from
+the data alone has a limit in seconds, and on a full machine 292 of 660
+windows at β = 20 and an error bar of 1e-5 were given up.  The splitting of
+that setting was checked on a case that never came near the limit.  The range
+does not use the model: in the 8054 windows solved in both runs it agrees
+within 3e-7, so the run of `F3L_60k_s1` supplies the missing ones, and the
+exact weight is inside in all 292
+(`out/step3/resolved_F3P_60k_s1/judge_rerun_b20/ranges_vs_december.txt`).  A
+user with a busy computer loses ranges in the same way; the limit is still to
+be changed.
 
 (lvii) **Where a report spends its time** (2026-12-22).  Both bundled DQMC
 runs, 200 samples, under a profiler.  The machine was loaded by the gates and
@@ -3041,7 +3134,49 @@ The least-squares fit of the samples is 71 to 76% of a report and the network
 which points to the large arrays the function allocates at every call; that
 cause is not tested.  The kernel has numerical rank 37 to 53, and the product
 through its factors was 2.6 to 4 times faster with a relative difference of
-1e-15.  Nothing is changed yet.
+1e-15.  Measured again on a quiet machine with a clock around each stage, the
+fit is 64 and 71% of the two reports and the range from the data alone 30 and
+25% (`out/speed/timing.txt`).
+
+(lviii) **The fit made faster, with the same answers** (2026-12-22).  Three
+changes to the least-squares fit, none to what it minimises.  (a) The
+Jacobian integrates p = δ/D, q = γ/D, p² − q² and 2pq, of which every
+derivative is a combination, a block of poles at a time in memory that is used
+again.  (b) The kernel is a product of two factors cut at rounding (rank 11 to
+95 for β = 1 to 20 and 11 to 401 time points).  (c) Samples that have
+finished, or whose last step was rejected, are not evaluated again.
+
+*Accuracy.*  G and the Jacobian agree with the plain formulas to 1e-14 at seven
+grids; one call takes a half to a fifth of the time
+(`out/speed/kernel_check.txt`).
+
+*Time.*  Old and new code in turn on a quiet laptop (Apple M5 Pro, three
+threads), median of five reports (`out/speed/timing.py`, `timing.txt`): the
+Holstein run 36.2 → 20.2 s, the dimer at β = 8 84.3 → 38.6 s.  The fit alone
+goes 23.0 → 7.1 s and 59.8 → 14.0 s, and system time 28.9 → 4.3 s and
+68.6 → 5.7 s, which agrees with the large arrays being its cause.  The difficult
+Holstein cell (β = 20, 64 samples) goes 320 → 250 s, the fit 134 → 70 s (two
+reports with the new code); the range from the data alone takes 180 s of it
+(`timing_difficult_new.jsonl`).  With the
+gates running the same reports took 70 → 41 s and 137 → 79 s.  The largest part
+of a report is now the range from the data alone (10.6 and 21.2 s).
+
+*Same answers.*  The full suite of tests passes.  The first cases of three
+gates were run again and set beside the stored run of `F3P_60k_s1`
+(`out/speed/compare_gates.txt`): W₁ changes by at most 3e-8 on 56 basic
+spectra and 8 tests of ACT100, and by at most 3e-4 on 48 bands of lines.  The
+fit follows rounding: in the bands one sample in each of
+three reports, of 96 reports, ends elsewhere.  The largest change of a stated
+interval is 0.003 of the weight, no exact weight moves in or out of an
+interval (1344 checks) and no flag changes (`out/speed/stated_changes.txt`).
+A cold, strongly coupled cell of the Holstein dataset (β = 20, 2 of 64 samples
+accepted) gives the same window weights to 1e-16.
+
+*What went wrong.*  The first comparison of the basic spectra differed by up to
+0.09 in W₁.  The slice was at fault: the seed of the noise is 100 plus the
+number of the case in the whole list, and a shorter list gives a case other
+noise.  A slice of a judge must keep the numbers of the cases
+(`out/speed/basic_slice.py`).
 
 **Gates for calling it shippable**, and where seed 1 stands (2026-11-25,
 after (xxiv)):
